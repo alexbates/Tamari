@@ -1264,6 +1264,7 @@
 	.btn-default {width: 40px;}
 	.btn-icon {padding-right: var(--padding-right-btn-icon);}
 	.search-cont {width: var(--width-search-cont-mobile);}
+	.search-box {box-sizing: content-box;}
 	.recipe1-text {
 		padding-left: 12px; 
 		padding-right: 12px; 

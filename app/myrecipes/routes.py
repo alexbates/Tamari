@@ -5,7 +5,7 @@ from app.myrecipes.forms import AddCategoryForm, AddRecipeForm, AutofillRecipeFo
 from flask_login import current_user, login_user, logout_user, login_required
 from flask_paginate import Pagination
 from app.models import User, Recipe, Category, Shoplist, Listitem, MealRecipe, NutritionalInfo
-from werkzeug.urls import url_parse
+from urllib.parse import urlparse
 from datetime import datetime
 from fractions import Fraction
 from unicodedata import combining, normalize
@@ -13,7 +13,6 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 from PIL import Image
 from sqlalchemy import func, and_, or_, case
 from sqlalchemy.sql import false
-from urllib.parse import urlparse
 from urllib.request import urlopen, Request
 from bs4 import BeautifulSoup
 from fake_useragent import UserAgent

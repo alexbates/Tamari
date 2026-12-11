@@ -6,7 +6,6 @@ from app import app, db, limiter
 from flask_login import current_user, login_user, logout_user, login_required
 from app.models import User, Recipe, NutritionalInfo, Category, Shoplist, Listitem, MealRecipe
 from app.account.routes import rate_limited_login
-from werkzeug.urls import url_parse
 import secrets, time, random, os, imghdr, requests, re, urllib.request, zipfile, io, base64
 from datetime import datetime
 from PIL import Image
@@ -32,7 +31,7 @@ def apiShoppingLists():
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             lists = user.shop_lists.order_by(Shoplist.label).all()
@@ -87,7 +86,7 @@ def apiAddShoppingList():
             invalid_keys = set(data.keys()) - allowed_keys
             return jsonify(message=f"Unrecognized keys: {', '.join(invalid_keys)}"), 400
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             lists = user.shop_lists.order_by(Shoplist.label).all()
@@ -164,7 +163,7 @@ def apiAddListItem(hexid):
             invalid_keys = set(data.keys()) - allowed_keys
             return jsonify(message=f"Unrecognized keys: {', '.join(invalid_keys)}"), 400
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             dis_chars = {'<', '>', '{', '}', '/*', '*/', ';'}
@@ -234,7 +233,7 @@ def apiRemoveShoppingList(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             list = Shoplist.query.filter_by(hex_id=hexid).first()
@@ -273,7 +272,7 @@ def apiMarkItem(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             listitem = Listitem.query.filter_by(hex_id=hexid).first()
@@ -322,7 +321,7 @@ def apiRemoveItem(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             listitem = Listitem.query.filter_by(hex_id=hexid).first()
@@ -355,7 +354,7 @@ def apiShoppingListDetail(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             list = user.shop_lists.filter_by(hex_id=hexid).first()

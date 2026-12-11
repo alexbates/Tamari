@@ -36,6 +36,11 @@ mail = Mail(app)
 moment = Moment(app)
 babel = Babel(app, locale_selector=get_locale)
 jwt = JWTManager(app)
+
+@jwt.user_identity_loader
+def serialize_jwt_identity(user_id):
+    return str(user_id)
+
 app.config['MAX_CONTENT_LENGTH'] = 350 * 1024 * 1024
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['UPLOAD_EXTENSIONS'] = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.mpo', '.dng', '.jfif', '.heic', '.heif']

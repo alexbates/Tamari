@@ -46,8 +46,9 @@ docker run -d -e MAIL_SERVER=mail.example.com -e MAIL_PORT=587 -e MAIL_USE_TLS=1
 ### Instructions for Debian 12 and Ubuntu 24.10
 This uses a virtual environment to ensure that dependencies don't interfere with other software on your system.
 ```
+sudo apt update
 sudo apt install python3 python3-venv git
-sudo apt install libpango-1.0-0 libcairo2 libgdk-pixbuf2.0-0 libffi-dev libpangocairo-1.0-0
+sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
 git clone https://github.com/alexbates/Tamari
 cd Tamari
 python3 -m venv venv

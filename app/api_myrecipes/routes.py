@@ -6,7 +6,6 @@ from app import app, db, limiter
 from flask_login import current_user, login_user, logout_user, login_required
 from app.models import User, Recipe, NutritionalInfo, Category, Shoplist, Listitem, MealRecipe
 from app.account.routes import rate_limited_login
-from werkzeug.urls import url_parse
 import secrets, time, random, os, imghdr, requests, re, urllib.request, zipfile, io, base64
 from datetime import datetime
 from PIL import Image
@@ -32,7 +31,7 @@ def apiAllRecipes():
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 1000, type=int)
@@ -179,7 +178,7 @@ def apiFavorites():
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 1000, type=int)
@@ -326,7 +325,7 @@ def apiCategories():
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             categories = user.categories.order_by(Category.label).all()
@@ -381,7 +380,7 @@ def apiCategoriesAdd():
             invalid_keys = set(data.keys()) - allowed_keys
             return jsonify(message=f"Unrecognized keys: {', '.join(invalid_keys)}"), 400
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             categories = user.categories.order_by(Category.label).all()
@@ -446,7 +445,7 @@ def apiCategoriesRemove(catid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             category = Category.query.filter_by(hex_id=catid, user_id=current_user).first()
@@ -525,7 +524,7 @@ def apiRecipeAdd():
             invalid_keys = set(data.keys()) - allowed_keys
             return jsonify(message=f"Unrecognized keys: {', '.join(invalid_keys)}"), 400
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             hex_valid = 0
@@ -802,7 +801,7 @@ def apiRecipeEdit(hexid):
             invalid_keys = set(data.keys()) - allowed_keys
             return jsonify(message=f"Unrecognized keys: {', '.join(invalid_keys)}"), 400
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             # Look for recipe owned by the authenticated user
@@ -1074,7 +1073,7 @@ def apiRecipeRemove(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the refresh token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             # Query the recipe by hexid
@@ -1129,7 +1128,7 @@ def apiFavorite(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         recipe = Recipe.query.filter_by(hex_id=hexid).first()
         if recipe is None or recipe.user_id != current_user:
@@ -1159,7 +1158,7 @@ def apiUnfavorite(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         recipe = Recipe.query.filter_by(hex_id=hexid).first()
         if recipe is None or recipe.user_id != current_user:
@@ -1189,7 +1188,7 @@ def apiMakePublic(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         recipe = Recipe.query.filter_by(hex_id=hexid).first()
         if recipe is None or recipe.user_id != current_user:
@@ -1219,7 +1218,7 @@ def apiMakePrivate(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         recipe = Recipe.query.filter_by(hex_id=hexid).first()
         if recipe is None or recipe.user_id != current_user:
@@ -1249,7 +1248,7 @@ def apiRecipeDetail(hexid):
             if not secrets.compare_digest(app_key, app.config.get('APP_KEY')):
                 return jsonify({"message": "Invalid app_key"}), 401
         # Get the identity of the user from the authorization token
-        current_user = get_jwt_identity()
+        current_user = int(get_jwt_identity())
         user = User.query.filter_by(id=current_user).first_or_404()
         if user:
             recipe = Recipe.query.filter_by(hex_id=hexid).first()

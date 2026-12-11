@@ -6,7 +6,6 @@ from flask_login import current_user, login_user, logout_user, login_required
 from app.models import User, Recipe, NutritionalInfo, Category, Shoplist, Listitem, MealRecipe
 from app.account.email import send_password_reset_email, send_registration_set_password_email, send_email_change_verification_email
 from app.account.demo import reset_demo_account
-from werkzeug.urls import url_parse
 from io import StringIO, BytesIO, TextIOWrapper
 import csv
 from datetime import datetime, timedelta
@@ -83,8 +82,13 @@ def login():
                 return redirect(url_for('account.login'))
             # Login the found user
             login_user(user, remember=form.remember_me.data)
-            next_page = request.args.get('next')
-            if not next_page or url_parse(next_page).netloc != '':
+            next_page = request.args.get('next', '')
+            if (
+                not next_page.startswith('/')
+                or next_page.startswith('//')
+                or '\\' in next_page
+                or any(ord(char) < 32 or ord(char) == 127 for char in next_page)
+            ):
                 next_page = url_for('myrecipes.allRecipes')
             return redirect(next_page)
     return render_template('login.html', title=_('Sign In'), mdescription=_('Sign In to the Tamari web app.'), form=form)
@@ -373,12 +377,16 @@ def user():
                 if '_recipes.csv' in z.namelist():
                     # Extract the _recipes.csv file
                     with z.open('_recipes.csv') as csvfile:
-                        csv_reader = csv.DictReader(TextIOWrapper(csvfile))
-                        required_columns = {'\ufeff"title"', 'category', 'photo', 'description', 'url', 'prep_time',
-                            'cook_time', 'total_time', 'ingredients', 'instructions', 'time_created', 'favorite',
-                            'public'}
+                        csv_reader = csv.DictReader(
+                            TextIOWrapper(csvfile, encoding='utf-8-sig', newline='')
+                        )
+                        required_columns = {
+                            'title', 'category', 'photo', 'description', 'url', 'prep_time',
+                            'cook_time', 'total_time', 'ingredients', 'instructions', 'time_created',
+                            'favorite', 'public',
+                        }
                         # Check is CSV file contains required columns
-                        if not required_columns.issubset(csv_reader.fieldnames):
+                        if not required_columns.issubset(csv_reader.fieldnames or ()):
                             flash('Error: ' + _('backup is invalid, _recipes.csv in ZIP is missing columns.'))
                         else:
                             # Create counter that will keep track of how many recipes are imported
@@ -400,7 +408,7 @@ def user():
                                     invalid_row = False
                                     # Set of disallowed characters for row fields
                                     dis_chars = {'<', '>', '{', '}', '/*', '*/'}
-                                    row_title = row['\ufeff"title"']
+                                    row_title = row['title']
                                     # Don't add recipe if title length is invalid
                                     if len(row_title) > 80 or len(row_title) < 1:
                                         invalid_row = True

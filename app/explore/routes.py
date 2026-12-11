@@ -5,9 +5,8 @@ from app.explore.forms import ExploreSearchForm, EmptyForm
 from flask_login import current_user, login_user, logout_user, login_required
 from flask_paginate import Pagination
 from app.models import Recipe, NutritionalInfo
-from werkzeug.urls import url_parse
-from PIL import Image
 from urllib.parse import urlparse
+from PIL import Image
 from urllib.request import urlopen, Request
 from bs4 import BeautifulSoup
 from fake_useragent import UserAgent
@@ -64,7 +63,9 @@ def exploreSearch():
     all_recipes = []
     count = 1
     if query_string:
-        readfile = open(app.root_path + "/static/explore-all-randomized.txt", "r")
+        readfile = open(
+            app.root_path + "/static/explore-all-randomized.txt", "r", encoding="utf-8"
+        )
         filelines = readfile.readlines()
         for line in filelines:
             x = line.split(";")
@@ -144,118 +145,118 @@ def exploreSearch():
 def exploreGroup(group):
     if group == "all":
         group_title = _('All Recipes 🍽️')
-        readfile = open(app.root_path + "/static/explore-all-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-all-randomized.txt", "r", encoding="utf-8")
     elif group == "30-minute":
         group_title = _('30 Minute')
-        readfile = open(app.root_path + "/static/explore-30minute-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-30minute-randomized.txt", "r", encoding="utf-8")
     elif group == "air-fryer":
         group_title = _('Air Fryer')
-        readfile = open(app.root_path + "/static/explore-airfryer-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-airfryer-randomized.txt", "r", encoding="utf-8")
     elif group == "beef":
         group_title = _('Beef')
-        readfile = open(app.root_path + "/static/explore-beef-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-beef-randomized.txt", "r", encoding="utf-8")
     elif group == "breakfast":
         group_title = _('Breakfast')
-        readfile = open(app.root_path + "/static/explore-breakfast-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-breakfast-randomized.txt", "r", encoding="utf-8")
     elif group == "chicken":
         group_title = _('Chicken')
-        readfile = open(app.root_path + "/static/explore-chicken-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-chicken-randomized.txt", "r", encoding="utf-8")
     elif group == "dessert":
         group_title = _('Dessert')
-        readfile = open(app.root_path + "/static/explore-dessert-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-dessert-randomized.txt", "r", encoding="utf-8")
     elif group == "dinner":
         group_title = _('Dinner')
-        readfile = open(app.root_path + "/static/explore-dinner-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-dinner-randomized.txt", "r", encoding="utf-8")
     elif group == "drinks":
         group_title = _('Drinks')
-        readfile = open(app.root_path + "/static/explore-drinks-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-drinks-randomized.txt", "r", encoding="utf-8")
     elif group == "low-carb":
         group_title = _('Low Carb')
-        readfile = open(app.root_path + "/static/explore-lowcarb-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-lowcarb-randomized.txt", "r", encoding="utf-8")
     elif group == "lunch":
         group_title = _('Lunch')
-        readfile = open(app.root_path + "/static/explore-lunch-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-lunch-randomized.txt", "r", encoding="utf-8")
     elif group == "salads":
         group_title = _('Salads')
-        readfile = open(app.root_path + "/static/explore-salads-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-salads-randomized.txt", "r", encoding="utf-8")
     elif group == "seafood":
         group_title = _('Seafood')
-        readfile = open(app.root_path + "/static/explore-seafood-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-seafood-randomized.txt", "r", encoding="utf-8")
     elif group == "slow-cooker":
         group_title = _('Slow Cooker')
-        readfile = open(app.root_path + "/static/explore-slowcooker-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-slowcooker-randomized.txt", "r", encoding="utf-8")
     elif group == "snacks":
         group_title = _('Snacks')
-        readfile = open(app.root_path + "/static/explore-snacks-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-snacks-randomized.txt", "r", encoding="utf-8")
     elif group == "soup":
         group_title = _('Soup')
-        readfile = open(app.root_path + "/static/explore-soup-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-soup-randomized.txt", "r", encoding="utf-8")
     elif group == "vegetarian":
         group_title = _('Vegetarian')
-        readfile = open(app.root_path + "/static/explore-vegetarian-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-vegetarian-randomized.txt", "r", encoding="utf-8")
     elif group == "australia":
         group_title = _('Australia')
-        readfile = open(app.root_path + "/static/explore-australia-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-australia-randomized.txt", "r", encoding="utf-8")
     elif group == "austria":
         group_title = _('Austria')
-        readfile = open(app.root_path + "/static/explore-austria-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-austria-randomized.txt", "r", encoding="utf-8")
     elif group == "belgium":
         group_title = _('Belgium')
-        readfile = open(app.root_path + "/static/explore-belgium-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-belgium-randomized.txt", "r", encoding="utf-8")
     elif group == "canada":
         group_title = _('Canada')
-        readfile = open(app.root_path + "/static/explore-canada-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-canada-randomized.txt", "r", encoding="utf-8")
     elif group == "denmark":
         group_title = _('Denmark')
-        readfile = open(app.root_path + "/static/explore-denmark-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-denmark-randomized.txt", "r", encoding="utf-8")
     elif group == "france":
         group_title = _('France')
-        readfile = open(app.root_path + "/static/explore-france-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-france-randomized.txt", "r", encoding="utf-8")
     elif group == "germany":
         group_title = _('Germany')
-        readfile = open(app.root_path + "/static/explore-germany-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-germany-randomized.txt", "r", encoding="utf-8")
     elif group == "greece":
         group_title = _('Greece')
-        readfile = open(app.root_path + "/static/explore-greece-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-greece-randomized.txt", "r", encoding="utf-8")
     elif group == "india":
         group_title = _('India')
-        readfile = open(app.root_path + "/static/explore-india-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-india-randomized.txt", "r", encoding="utf-8")
     elif group == "ireland":
         group_title = _('Ireland')
-        readfile = open(app.root_path + "/static/explore-ireland-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-ireland-randomized.txt", "r", encoding="utf-8")
     elif group == "italy":
         group_title = _('Italy')
-        readfile = open(app.root_path + "/static/explore-italy-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-italy-randomized.txt", "r", encoding="utf-8")
     elif group == "japan":
         group_title = _('Japan')
-        readfile = open(app.root_path + "/static/explore-japan-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-japan-randomized.txt", "r", encoding="utf-8")
     elif group == "netherlands":
         group_title = _('Netherlands')
-        readfile = open(app.root_path + "/static/explore-netherlands-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-netherlands-randomized.txt", "r", encoding="utf-8")
     elif group == "philippines":
         group_title = _('Philippines')
-        readfile = open(app.root_path + "/static/explore-philippines-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-philippines-randomized.txt", "r", encoding="utf-8")
     elif group == "poland":
         group_title = _('Poland')
-        readfile = open(app.root_path + "/static/explore-poland-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-poland-randomized.txt", "r", encoding="utf-8")
     elif group == "spain":
         group_title = _('Spain')
-        readfile = open(app.root_path + "/static/explore-spain-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-spain-randomized.txt", "r", encoding="utf-8")
     elif group == "sweden":
         group_title = _('Sweden')
-        readfile = open(app.root_path + "/static/explore-sweden-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-sweden-randomized.txt", "r", encoding="utf-8")
     elif group == "switzerland":
         group_title = _('Switzerland')
-        readfile = open(app.root_path + "/static/explore-switzerland-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-switzerland-randomized.txt", "r", encoding="utf-8")
     elif group == "unitedkingdom":
         group_title = _('United Kingdom')
-        readfile = open(app.root_path + "/static/explore-unitedkingdom-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-unitedkingdom-randomized.txt", "r", encoding="utf-8")
     elif group == "unitedstates":
         group_title = _('United States')
-        readfile = open(app.root_path + "/static/explore-unitedstates-randomized.txt", "r")
+        readfile = open(app.root_path + "/static/explore-unitedstates-randomized.txt", "r", encoding="utf-8")
     else:
         group_title = _('Error')
-        readfile = open(app.root_path + "/static/explore-blank.txt", "r")
+        readfile = open(app.root_path + "/static/explore-blank.txt", "r", encoding="utf-8")
     filelines = readfile.readlines()
     recipes = []
     count = 1

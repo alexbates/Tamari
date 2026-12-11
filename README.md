@@ -43,7 +43,7 @@ docker run -d -e MAIL_SERVER=mail.example.com -e MAIL_PORT=587 -e MAIL_USE_TLS=1
 
 ## Manual Installation
 
-### Instructions for Debian 12 and Ubuntu 24.10
+### Instructions for Debian 13, Debian 12, Ubuntu 26.04 LTS and Ubuntu 24.04 LTS
 This uses a virtual environment to ensure that dependencies don't interfere with other software on your system.
 ```
 sudo apt update

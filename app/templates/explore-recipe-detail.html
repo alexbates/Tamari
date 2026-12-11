@@ -165,6 +165,9 @@
 		{% else %}
 		<h2 class="recipe-error">{{ _('Error') }}</h2>
 		<p class="recipe-error">{{ _('The retrieval or parsing of data for the requested recipe failed.') }}</p>
+		{% if recipe_error_code %}
+		<p class="recipe-error" data-error-code="{{ recipe_error_code }}">{{ _('Code:') }} <code>{{ recipe_error_code }}</code></p>
+		{% endif %}
 		<p class="recipe-error">{{ _('Sometimes, refreshing the page will fix it.') }}</p>
 		<button class="btn btn-default open-original-recipe"
 				type="button"

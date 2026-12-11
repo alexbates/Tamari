@@ -13,6 +13,7 @@ from fake_useragent import UserAgent
 from weasyprint import HTML
 from recipe_scrapers import scrape_html
 import secrets, time, random, os, imghdr, requests, re, urllib.request, io, base64, cloudscraper
+from cloudscraper.exceptions import CloudflareCode1020, CloudflareException
 from app.explore import bp
 from config import Config
 
@@ -543,6 +544,49 @@ def get_wprm_instructions(soup):
                 instructions.append(inst_step)
     return instructions
 
+class ExploreFetchError(Exception):
+    def __init__(self, code, status=None):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+def fetch_explore_page(get_page, url, **kwargs):
+    try:
+        page = get_page(url, timeout=16, **kwargs)
+    except CloudflareCode1020 as error:
+        raise ExploreFetchError("blocked_by_cloudflare") from error
+    except CloudflareException as error:
+        raise ExploreFetchError("cloudflare_challenge") from error
+    except requests.exceptions.Timeout as error:
+        raise ExploreFetchError("source_timeout") from error
+    except requests.exceptions.ConnectionError as error:
+        raise ExploreFetchError("source_connection_error") from error
+    except requests.exceptions.RequestException as error:
+        raise ExploreFetchError("source_request_error") from error
+    status = page.status_code
+    cf_error = page.headers.get("cf-error-type", "").strip()
+    if page.headers.get("cf-mitigated", "").strip().lower() == "challenge":
+        raise ExploreFetchError("cloudflare_challenge", status)
+    if status == 429 or cf_error == "1015":
+        raise ExploreFetchError("source_rate_limited", status)
+    if status == 403:
+        text = BeautifulSoup(page.text, "html.parser").get_text(" ", strip=True).lower()
+        if (
+            cf_error == "1020"
+            or ("error 1020" in text and "access denied" in text)
+            or ("sorry, you have been blocked" in text and "cloudflare ray id" in text)
+        ):
+            raise ExploreFetchError("blocked_by_cloudflare", status)
+    if status in (401, 403):
+        raise ExploreFetchError("source_access_denied", status)
+    if status in (404, 410):
+        raise ExploreFetchError("source_not_found", status)
+    if 500 <= status < 600:
+        raise ExploreFetchError("source_server_error", status)
+    if status >= 400:
+        raise ExploreFetchError("source_http_error", status)
+    return page
+
 @bp.route('/explore/recipe/<rec_group>/<recnum>', methods=['GET', 'POST'])
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
 def exploreRecipeDetail(rec_group, recnum):
@@ -651,507 +695,111 @@ def exploreRecipeDetail(rec_group, recnum):
         "barefeetinthekitchen.com", "addapinch.com", "thecafesucrefarine.com", "iamhomesteader.com",
         "handletheheat.com", "sipandfeast.com", "askchefdennis.com", "noracooks.com", "greedygirlgourmet.com",
         "thereciperebel.com"]
-    # Site specific parsing
-    if "cookinglsl.com" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
+    page = None
+    preptime = ''
+    cooktime = ''
+    totaltime = ''
+    description = ''
+    photo = ''
+    servings = None
+    calories = None
+    carbs = None
+    protein = None
+    fat = None
+    sugar = None
+    cholesterol = None
+    sodium = None
+    fiber = None
+    ingredients = []
+    instructions = []
+    recipe_error_code = None
+
+    try:
+        # Site specific parsing
+        if "cookinglsl.com" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
             soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('div',class_='wprm-recipe-image')
-        photo_2 = photo_1.find('img')
-        photo = photo_2['data-lazy-src']
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('span',class_='wprm-recipe-servings-adjustable-tooltip')
-        if servings_1:
-            servings = servings_1.get_text()
-            try:
-                servings = int(servings)
-            except ValueError:
-                servings = None
-        else:
-            servings = None
-        # Assign Nutrition Facts to integer variables if listed on page
-        calories = get_wprm_calories(soup)
-        carbs = get_wprm_carbs(soup)
-        protein = get_wprm_protein(soup)
-        fat = get_wprm_fat(soup)
-        sugar = get_wprm_sugar(soup)
-        cholesterol = get_wprm_cholesterol(soup)
-        sodium = get_wprm_sodium(soup)
-        fiber = get_wprm_fiber(soup)
-        # Extract prep time, cook time, total time
-        preptime = get_wprm_preptime(soup)
-        cooktime = get_wprm_cooktime(soup)
-        totaltime = get_wprm_totaltime(soup)
-        description = get_wprm_description(soup)
-        ingredients = get_wprm_ingredients(soup)
-        instructions = get_wprm_instructions(soup)
-    elif "lanascooking.com" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('img',class_='attachment-full size-full wp-post-image perfmatters-lazy')
-        if photo_1:
-            photo = photo_1['data-src']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings = get_wprm_servings(soup)
-        # Assign Nutrition Facts to integer variables if listed on page
-        calories = get_wprm_calories(soup)
-        carbs = get_wprm_carbs(soup)
-        protein = get_wprm_protein(soup)
-        fat = get_wprm_fat(soup)
-        sugar = get_wprm_sugar(soup)
-        cholesterol = get_wprm_cholesterol(soup)
-        sodium = get_wprm_sodium(soup)
-        fiber = get_wprm_fiber(soup)
-        # Extract prep time, cook time, total time
-        preptime = get_wprm_preptime(soup)
-        cooktime = get_wprm_cooktime(soup)
-        totaltime = get_wprm_totaltime(soup)
-        description_1 = soup.find('meta',attrs={"property": "og:description"})
-        if description_1:
-            description = description_1['content']
-        else:
-            description = ''
-        ingredients = get_wprm_ingredients(soup)
-        instructions = get_wprm_instructions(soup)
-    elif "justapinch.com" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('div',class_='photo-aspect-container')
-        if photo_1:
+            photo_1 = soup.find('div',class_='wprm-recipe-image')
             photo_2 = photo_1.find('img')
-            photo = photo_2['src']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('span', class_='small text-uppercase', string='yield')
-        if servings_1:
-            servings_2 = servings_1.find_next_siblings('span')
-            servings_3 = servings_2[0].text
-            servings = servings_3.replace(' serving(s)', '').replace('serving', '').strip()
-            try:
-                servings = int(servings)
-            except ValueError:
+            photo = photo_2['data-lazy-src']
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('span',class_='wprm-recipe-servings-adjustable-tooltip')
+            if servings_1:
+                servings = servings_1.get_text()
+                try:
+                    servings = int(servings)
+                except ValueError:
+                    servings = None
+            else:
                 servings = None
-        else:
-            servings = None
-        # This site does not list Nutrition Facts so assign None to each variable
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        preptime_1 = soup.find('span', string='prep time')
-        if preptime_1:
-            try:
-                preptime_2 = preptime_1.find_next_siblings('span')
-                preptime_3 = preptime_2[0].text
-                if "Hr" in preptime_3:
-                    pt_h = preptime_3[0]
-                    pt_h = int(pt_h)
-                    if "Min" in preptime_3:
-                        pt_mins = re.search('Hr (.*)Min', preptime_3)
-                        pt_m = pt_mins.group(1)
-                        pt_m = int(pt_m)
-                    else:
-                        pt_m = 0
-                else:
-                    pt_h = 0
-                    pt_m = preptime_3.replace(" Min","")
-                    pt_m = int(pt_m)
-                preptime = pt_m + (pt_h * 60)
-            except:
-                preptime = ''
-        else:
-            preptime = ''
-        cooktime_1 = soup.find('span', string='cook time')
-        if cooktime_1:
-            try:
-                cooktime_2 = cooktime_1.find_next_siblings('span')
-                cooktime_3 = cooktime_2[0].text
-                if "Hr" in cooktime_3:
-                    ct_h = cooktime_3[0]
-                    ct_h = int(ct_h)
-                    if "Min" in cooktime_3:
-                        ct_mins = re.search('Hr (.*)Min', cooktime_3)
-                        ct_m = ct_mins.group(1)
-                        ct_m = int(ct_m)
-                    else:
-                        ct_m = 0
-                else:
-                    ct_h = 0
-                    ct_m = cooktime_3.replace(" Min","")
-                    ct_m = int(ct_m)
-                cooktime = ct_m + (ct_h * 60)
-            except:
-                cooktime = ''
-        else:
-            cooktime = ''
-        if preptime and cooktime:
-            totaltime = preptime + cooktime
-        else:
-            totaltime = ''
-        description_1 = soup.find('div', {'id': 'recipe-notes'})
-        if description_1:
-            description = description_1.text
-        else:
-            description = ''
-        ingredients = []
-        ingredients_1 = soup.find('ul', {'id': 'recipe-ingredients-list'})
-        if ingredients_1:
-            ingredients_2 = soup.find_all('li',class_='x-checkable')
-            for ingredient in ingredients_2:
-                ing_amount_1 = ingredient.find('div',class_='text-blue-ribbon text-wrap text-right font-weight-bold mr-2')
-                ing_amount = ing_amount_1.text
-                ing_amount = ing_amount.strip()
-                ing_item_1 = ingredient.find('div',class_='ml-1')
-                ing_item = ing_item_1.text
-                ingred = ing_amount + ' ' + ing_item
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('ul', {'id': 'recipe-preparation'})
-        if instructions_1:
-            instructions_2 = soup.find_all('div',class_='card-body p-0 py-1')
-            for instruction in instructions_2:
-                instr_1 = instruction.find('div',class_='flex-fill recipe-direction rcp-ugc-block')
-                instr = instr_1.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "pinchofyum.com" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
+            # Assign Nutrition Facts to integer variables if listed on page
+            calories = get_wprm_calories(soup)
+            carbs = get_wprm_carbs(soup)
+            protein = get_wprm_protein(soup)
+            fat = get_wprm_fat(soup)
+            sugar = get_wprm_sugar(soup)
+            cholesterol = get_wprm_cholesterol(soup)
+            sodium = get_wprm_sodium(soup)
+            fiber = get_wprm_fiber(soup)
+            # Extract prep time, cook time, total time
+            preptime = get_wprm_preptime(soup)
+            cooktime = get_wprm_cooktime(soup)
+            totaltime = get_wprm_totaltime(soup)
+            description = get_wprm_description(soup)
+            ingredients = get_wprm_ingredients(soup)
+            instructions = get_wprm_instructions(soup)
+        elif "lanascooking.com" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
             soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('span',class_='tasty-recipes-yeild')
-        if servings_1:
-            servings_2 = servings_1.find('span', attrs={'data-amount': True})
-            servings = servings_2[0].text
-            try:
-                servings = int(servings)
-            except ValueError:
-                servings = None
-        else:
-            servings = None
-        # This site does list Nutrition Facts as float (not int) with units in same span
-        # Too difficult to extract, so pass for this site
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        # Extract prep time, cook time, total time
-        preptime_1 = soup.find('span', class_='tasty-recipes-prep-time')
-        if preptime_1:
-            preptime_2 = preptime_1.text
-            # Extract all numbers
-            preptime_3 = re.findall(r'\d+', preptime_2)
-            try:
-                preptime = int(preptime_3[0])
-            except:
-                preptime = ''
-        else:
-            preptime = ''
-        cooktime_1 = soup.find('span', class_='tasty-recipes-cook-time')
-        if cooktime_1:
-            cooktime_2 = cooktime_1.text
-            # Extract all numbers
-            cooktime_3 = re.findall(r'\d+', cooktime_2)
-            try:
-                cooktime = int(cooktime_3[0])
-            except:
-                cooktime = ''
-        else:
-            cooktime = ''
-        if preptime and cooktime:
-            totaltime = preptime + cooktime
-        else:
-            totaltime = ''
-        # Extract description
-        description_1 = soup.find('meta',attrs={"name": "description"})
-        if description_1:
-            description = description_1['content']
-        else:
-            description = ''
-        # Extract ingredients and instructions
-        ingredients = []
-        ingredients_1 = soup.find_all('li',attrs={'data-tr-ingredient-checkbox': True})
-        if ingredients_1:
-            for ingredient in ingredients_1:
-                ingred = ingredient.text
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('div',class_='tasty-recipes-instructions')
-        if instructions_1:
-            instructions_2 = instructions_1.find_all('li')
-            for instruction in instructions_2:
-                instr = instruction.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "tasty.co" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
+            photo_1 = soup.find('img',class_='attachment-full size-full wp-post-image perfmatters-lazy')
+            if photo_1:
+                photo = photo_1['data-src']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings = get_wprm_servings(soup)
+            # Assign Nutrition Facts to integer variables if listed on page
+            calories = get_wprm_calories(soup)
+            carbs = get_wprm_carbs(soup)
+            protein = get_wprm_protein(soup)
+            fat = get_wprm_fat(soup)
+            sugar = get_wprm_sugar(soup)
+            cholesterol = get_wprm_cholesterol(soup)
+            sodium = get_wprm_sodium(soup)
+            fiber = get_wprm_fiber(soup)
+            # Extract prep time, cook time, total time
+            preptime = get_wprm_preptime(soup)
+            cooktime = get_wprm_cooktime(soup)
+            totaltime = get_wprm_totaltime(soup)
+            description_1 = soup.find('meta',attrs={"property": "og:description"})
+            if description_1:
+                description = description_1['content']
+            else:
+                description = ''
+            ingredients = get_wprm_ingredients(soup)
+            instructions = get_wprm_instructions(soup)
+        elif "justapinch.com" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
             soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('p',class_='servings-display')
-        if servings_1:
-            servings = servings_1.text
-            servings = servings.replace('for', '').replace('servings', '').replace('serving', '').replace(' ', '').strip()
-            try:
-                servings = int(servings)
-            except ValueError:
+            photo_1 = soup.find('div',class_='photo-aspect-container')
+            if photo_1:
+                photo_2 = photo_1.find('img')
+                photo = photo_2['src']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('span', class_='small text-uppercase', string='yield')
+            if servings_1:
+                servings_2 = servings_1.find_next_siblings('span')
+                servings_3 = servings_2[0].text
+                servings = servings_3.replace(' serving(s)', '').replace('serving', '').strip()
+                try:
+                    servings = int(servings)
+                except ValueError:
+                    servings = None
+            else:
                 servings = None
-        else:
-            servings = None
-        # This site does not list Nutrition Facts so assign None to each variable
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        # Almost all recipes don't have times so pass on extracting
-        preptime = ''
-        cooktime = ''
-        totaltime = ''
-        # Extract description
-        description_1 = soup.find('meta',attrs={"name": "description"})
-        if description_1:
-            description = description_1['content']
-            description = description[:500]
-            description = description.replace('&#x27;', '')
-        else:
-            description = ''
-        # Extract ingredients and instructions
-        ingredients = []
-        ingredients_1 = soup.find('div',class_='ingredients__section')
-        if ingredients_1:
-            ingredients_2 = ingredients_1.find_all('li',class_='ingredient')
-            for ingredient in ingredients_2:
-                ingred = ingredient.text
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('ol',class_='prep-steps')
-        if instructions_1:
-            instructions_2 = instructions_1.find_all('li')
-            for instruction in instructions_2:
-                instr = instruction.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "food52.com" in rec_url:
-        try:
-            page = requests.get(rec_url, timeout=16)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('span',class_='recipe__details-heading', text='Serves')
-        if servings_1:
-            servings = servings_1.parent
-            servings = servings.text
-            servings = servings.replace('Serves', '').replace(' ', '').strip()
-            servings = re.match(r'\d+', servings)
-            servings = servings.group() if servings else None
-            try:
-                servings = int(servings)
-            except:
-                servings = None
-        else:
-            servings = None
-        # This site does not list Nutrition Facts so assign None to each variable
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        # Extract prep time, cook time, total time
-        preptime_1 = soup.find('span',class_='recipe__details-heading', text='Prep time')
-        if preptime_1:
-            preptime = preptime_1.parent
-            preptime = preptime.text
-            preptime = preptime.replace('Prep time', '').replace('minutes', '').replace('minute', '').replace(' ', '').strip()
-            preptime = re.match(r'\d+', preptime)
-            preptime = preptime.group() if preptime else None
-            try:
-                preptime = int(preptime)
-            except:
-                preptime = ''
-        else:
-            preptime = ''
-        cooktime_1 = soup.find('span',class_='recipe__details-heading', text='Cook time')
-        if cooktime_1:
-            cooktime = cooktime_1.parent
-            cooktime = cooktime.text
-            cooktime = cooktime.replace('Cook time', '').replace('minutes', '').replace('minute', '').replace(' ', '').strip()
-            cooktime = re.match(r'\d+', cooktime)
-            cooktime = cooktime.group() if cooktime else None
-            try:
-                cooktime = int(cooktime)
-            except:
-                cooktime = ''
-        else:
-            cooktime = ''
-        if preptime and cooktime:
-            totaltime = preptime + cooktime
-        else:
-            totaltime = ''
-        # Extract description
-        description_1 = soup.find('meta',attrs={"name": "description"})
-        if description_1:
-            description = description_1['content']
-            description = description[:500]
-        else:
-            description = ''
-        # Extract ingredients and instructions
-        ingredients = []
-        ingredients_1 = soup.find('div',class_='recipe__list--ingredients')
-        if ingredients_1:
-            ingredients_2 = ingredients_1.find_all('li')
-            for ingredient in ingredients_2:
-                ingred = ingredient.text
-                ingred = ingred.replace('\n\n', ' ').replace('\n', ' ')
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('div',class_='recipe__list--steps')
-        if instructions_1:
-            instructions_2 = instructions_1.find_all('li',class_='recipe__list-step')
-            for instruction in instructions_2:
-                instr = instruction.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "tasteofhome.com" in rec_url:
-        headers = {
-            'User-Agent': UserAgent().random,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.5',
-            'Accept-Encoding': 'gzip, deflate',
-            'Connection': 'keep-alive',
-            'Upgrade-Insecure-Requests': '1',
-        }
-        try:
-            page = requests.get(rec_url, timeout=16, headers=headers)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('div',class_='makes')
-        if servings_1:
-            servings = servings_1.find('p')
-            servings = servings.text
-            servings = servings.replace('servings', '').replace('serving', '').replace(' ', '').strip()
-            try:
-                servings = int(servings)
-            except:
-                servings = None
-        else:
-            servings = None
-        # Extract Nutrition Facts
-        nutrition_1 = soup.find('div',class_='recipe-nutrition-facts')
-        if nutrition_1:
-            nutrition_1 = nutrition_1.text
-            calories = re.search(r'(\d+) calories', nutrition_1)
-            calories = calories.group(1) if calories else None
-            try:
-                calories = int(calories)
-            except:
-                calories = None
-            carbs = re.search(r'(\d+)(?:g)? carbohydrate', nutrition_1)
-            carbs = carbs.group(1) if carbs else None
-            try:
-                carbs = int(carbs)
-            except:
-                carbs = None
-            protein = re.search(r'(\d+)(?:g)? protein', nutrition_1)
-            protein = protein.group(1) if protein else None
-            try:
-                protein = int(protein)
-            except:
-                protein = None
-            fat = re.search(r'(\d+)(?:g)? fat', nutrition_1)
-            fat = fat.group(1) if fat else None
-            try:
-                fat = int(fat)
-            except:
-                fat = None
-            sugar = re.search(r'(\d+)(?:g)? sugars', nutrition_1)
-            sugar = sugar.group(1) if sugar else None
-            try:
-                sugar = int(sugar)
-            except:
-                sugar = None
-            cholesterol = re.search(r'(\d+)(?:mg)? cholesterol', nutrition_1)
-            cholesterol = cholesterol.group(1) if cholesterol else None
-            try:
-                cholesterol = int(cholesterol)
-            except:
-                cholesterol = None
-            sodium = re.search(r'(\d+)(?:mg)? sodium', nutrition_1)
-            sodium = sodium.group(1) if sodium else None
-            try:
-                sodium = int(sodium)
-            except:
-                sodium = None
-            fiber = re.search(r'(\d+)(?:g)? fiber', nutrition_1)
-            fiber = fiber.group(1) if fiber else None
-            try:
-                fiber = int(fiber)
-            except:
-                fiber = None
-        else:
+            # This site does not list Nutrition Facts so assign None to each variable
             calories = None
             carbs = None
             protein = None
@@ -1160,265 +808,635 @@ def exploreRecipeDetail(rec_group, recnum):
             cholesterol = None
             sodium = None
             fiber = None
-        # Only total time is listed and it is not consistent text, so pass on parsing times
-        preptime = ''
-        cooktime = ''
-        totaltime = ''
-        # Extract description
-        description_1 = soup.find('div',class_='recipe-tagline__text')
-        if description_1:
-            description = description_1.text
-            description = description[:500]
-        else:
-            description = ''
-        # Extract ingredients and instructions
-        ingredients = []
-        ingredients_1 = soup.find('ul',class_='recipe-ingredients__list')
-        if ingredients_1:
-            ingredients_2 = ingredients_1.find_all('li')
-            for ingredient in ingredients_2:
-                ingred = ingredient.text
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('ol',class_='recipe-directions__list')
-        if instructions_1:
-            instructions_2 = instructions_1.find_all('li')
-            for instruction in instructions_2:
-                instr = instruction.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "taste.com.au" in rec_url:
-        headers = {
-            'User-Agent': UserAgent().random,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.5',
-            'Accept-Encoding': 'gzip, deflate',
-            'Connection': 'keep-alive',
-            'Upgrade-Insecure-Requests': '1',
-        }
-        try:
-            page = requests.get(rec_url, timeout=16, headers=headers)
+            preptime_1 = soup.find('span', string='prep time')
+            if preptime_1:
+                try:
+                    preptime_2 = preptime_1.find_next_siblings('span')
+                    preptime_3 = preptime_2[0].text
+                    if "Hr" in preptime_3:
+                        pt_h = preptime_3[0]
+                        pt_h = int(pt_h)
+                        if "Min" in preptime_3:
+                            pt_mins = re.search('Hr (.*)Min', preptime_3)
+                            pt_m = pt_mins.group(1)
+                            pt_m = int(pt_m)
+                        else:
+                            pt_m = 0
+                    else:
+                        pt_h = 0
+                        pt_m = preptime_3.replace(" Min","")
+                        pt_m = int(pt_m)
+                    preptime = pt_m + (pt_h * 60)
+                except:
+                    preptime = ''
+            else:
+                preptime = ''
+            cooktime_1 = soup.find('span', string='cook time')
+            if cooktime_1:
+                try:
+                    cooktime_2 = cooktime_1.find_next_siblings('span')
+                    cooktime_3 = cooktime_2[0].text
+                    if "Hr" in cooktime_3:
+                        ct_h = cooktime_3[0]
+                        ct_h = int(ct_h)
+                        if "Min" in cooktime_3:
+                            ct_mins = re.search('Hr (.*)Min', cooktime_3)
+                            ct_m = ct_mins.group(1)
+                            ct_m = int(ct_m)
+                        else:
+                            ct_m = 0
+                    else:
+                        ct_h = 0
+                        ct_m = cooktime_3.replace(" Min","")
+                        ct_m = int(ct_m)
+                    cooktime = ct_m + (ct_h * 60)
+                except:
+                    cooktime = ''
+            else:
+                cooktime = ''
+            if preptime and cooktime:
+                totaltime = preptime + cooktime
+            else:
+                totaltime = ''
+            description_1 = soup.find('div', {'id': 'recipe-notes'})
+            if description_1:
+                description = description_1.text
+            else:
+                description = ''
+            ingredients = []
+            ingredients_1 = soup.find('ul', {'id': 'recipe-ingredients-list'})
+            if ingredients_1:
+                ingredients_2 = soup.find_all('li',class_='x-checkable')
+                for ingredient in ingredients_2:
+                    ing_amount_1 = ingredient.find('div',class_='text-blue-ribbon text-wrap text-right font-weight-bold mr-2')
+                    ing_amount = ing_amount_1.text
+                    ing_amount = ing_amount.strip()
+                    ing_item_1 = ingredient.find('div',class_='ml-1')
+                    ing_item = ing_item_1.text
+                    ingred = ing_amount + ' ' + ing_item
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('ul', {'id': 'recipe-preparation'})
+            if instructions_1:
+                instructions_2 = soup.find_all('div',class_='card-body p-0 py-1')
+                for instruction in instructions_2:
+                    instr_1 = instruction.find('div',class_='flex-fill recipe-direction rcp-ugc-block')
+                    instr = instr_1.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "pinchofyum.com" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
             soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings_1 = soup.find('li', text='Serves')
-        if servings_1:
-            servings = servings_1.find('span')
-            servings = servings.text
-            try:
-                servings = int(servings)
-            except:
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('span',class_='tasty-recipes-yeild')
+            if servings_1:
+                servings_2 = servings_1.find('span', attrs={'data-amount': True})
+                servings = servings_2[0].text
+                try:
+                    servings = int(servings)
+                except ValueError:
+                    servings = None
+            else:
                 servings = None
-        else:
-            servings = None
-        # This site does not list Nutrition Facts so assign None to each variable
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        # Times not extracted due to difficulty with finding lis with Beautiful Soup
-        preptime = ''
-        cooktime = ''
-        totaltime = ''
-        # Extract description
-        try:
-            description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='ellipsis-applied').find('p')
-        except:
+            # This site does list Nutrition Facts as float (not int) with units in same span
+            # Too difficult to extract, so pass for this site
+            calories = None
+            carbs = None
+            protein = None
+            fat = None
+            sugar = None
+            cholesterol = None
+            sodium = None
+            fiber = None
+            # Extract prep time, cook time, total time
+            preptime_1 = soup.find('span', class_='tasty-recipes-prep-time')
+            if preptime_1:
+                preptime_2 = preptime_1.text
+                # Extract all numbers
+                preptime_3 = re.findall(r'\d+', preptime_2)
+                try:
+                    preptime = int(preptime_3[0])
+                except:
+                    preptime = ''
+            else:
+                preptime = ''
+            cooktime_1 = soup.find('span', class_='tasty-recipes-cook-time')
+            if cooktime_1:
+                cooktime_2 = cooktime_1.text
+                # Extract all numbers
+                cooktime_3 = re.findall(r'\d+', cooktime_2)
+                try:
+                    cooktime = int(cooktime_3[0])
+                except:
+                    cooktime = ''
+            else:
+                cooktime = ''
+            if preptime and cooktime:
+                totaltime = preptime + cooktime
+            else:
+                totaltime = ''
+            # Extract description
+            description_1 = soup.find('meta',attrs={"name": "description"})
+            if description_1:
+                description = description_1['content']
+            else:
+                description = ''
+            # Extract ingredients and instructions
+            ingredients = []
+            ingredients_1 = soup.find_all('li',attrs={'data-tr-ingredient-checkbox': True})
+            if ingredients_1:
+                for ingredient in ingredients_1:
+                    ingred = ingredient.text
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('div',class_='tasty-recipes-instructions')
+            if instructions_1:
+                instructions_2 = instructions_1.find_all('li')
+                for instruction in instructions_2:
+                    instr = instruction.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "tasty.co" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('p',class_='servings-display')
+            if servings_1:
+                servings = servings_1.text
+                servings = servings.replace('for', '').replace('servings', '').replace('serving', '').replace(' ', '').strip()
+                try:
+                    servings = int(servings)
+                except ValueError:
+                    servings = None
+            else:
+                servings = None
+            # This site does not list Nutrition Facts so assign None to each variable
+            calories = None
+            carbs = None
+            protein = None
+            fat = None
+            sugar = None
+            cholesterol = None
+            sodium = None
+            fiber = None
+            # Almost all recipes don't have times so pass on extracting
+            preptime = ''
+            cooktime = ''
+            totaltime = ''
+            # Extract description
+            description_1 = soup.find('meta',attrs={"name": "description"})
+            if description_1:
+                description = description_1['content']
+                description = description[:500]
+                description = description.replace('&#x27;', '')
+            else:
+                description = ''
+            # Extract ingredients and instructions
+            ingredients = []
+            ingredients_1 = soup.find('div',class_='ingredients__section')
+            if ingredients_1:
+                ingredients_2 = ingredients_1.find_all('li',class_='ingredient')
+                for ingredient in ingredients_2:
+                    ingred = ingredient.text
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('ol',class_='prep-steps')
+            if instructions_1:
+                instructions_2 = instructions_1.find_all('li')
+                for instruction in instructions_2:
+                    instr = instruction.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "food52.com" in rec_url:
+            page = fetch_explore_page(requests.get, rec_url)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('span',class_='recipe__details-heading', text='Serves')
+            if servings_1:
+                servings = servings_1.parent
+                servings = servings.text
+                servings = servings.replace('Serves', '').replace(' ', '').strip()
+                servings = re.match(r'\d+', servings)
+                servings = servings.group() if servings else None
+                try:
+                    servings = int(servings)
+                except:
+                    servings = None
+            else:
+                servings = None
+            # This site does not list Nutrition Facts so assign None to each variable
+            calories = None
+            carbs = None
+            protein = None
+            fat = None
+            sugar = None
+            cholesterol = None
+            sodium = None
+            fiber = None
+            # Extract prep time, cook time, total time
+            preptime_1 = soup.find('span',class_='recipe__details-heading', text='Prep time')
+            if preptime_1:
+                preptime = preptime_1.parent
+                preptime = preptime.text
+                preptime = preptime.replace('Prep time', '').replace('minutes', '').replace('minute', '').replace(' ', '').strip()
+                preptime = re.match(r'\d+', preptime)
+                preptime = preptime.group() if preptime else None
+                try:
+                    preptime = int(preptime)
+                except:
+                    preptime = ''
+            else:
+                preptime = ''
+            cooktime_1 = soup.find('span',class_='recipe__details-heading', text='Cook time')
+            if cooktime_1:
+                cooktime = cooktime_1.parent
+                cooktime = cooktime.text
+                cooktime = cooktime.replace('Cook time', '').replace('minutes', '').replace('minute', '').replace(' ', '').strip()
+                cooktime = re.match(r'\d+', cooktime)
+                cooktime = cooktime.group() if cooktime else None
+                try:
+                    cooktime = int(cooktime)
+                except:
+                    cooktime = ''
+            else:
+                cooktime = ''
+            if preptime and cooktime:
+                totaltime = preptime + cooktime
+            else:
+                totaltime = ''
+            # Extract description
+            description_1 = soup.find('meta',attrs={"name": "description"})
+            if description_1:
+                description = description_1['content']
+                description = description[:500]
+            else:
+                description = ''
+            # Extract ingredients and instructions
+            ingredients = []
+            ingredients_1 = soup.find('div',class_='recipe__list--ingredients')
+            if ingredients_1:
+                ingredients_2 = ingredients_1.find_all('li')
+                for ingredient in ingredients_2:
+                    ingred = ingredient.text
+                    ingred = ingred.replace('\n\n', ' ').replace('\n', ' ')
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('div',class_='recipe__list--steps')
+            if instructions_1:
+                instructions_2 = instructions_1.find_all('li',class_='recipe__list-step')
+                for instruction in instructions_2:
+                    instr = instruction.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "tasteofhome.com" in rec_url:
+            headers = {
+                'User-Agent': UserAgent().random,
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1',
+            }
+            page = fetch_explore_page(requests.get, rec_url, headers=headers)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('div',class_='makes')
+            if servings_1:
+                servings = servings_1.find('p')
+                servings = servings.text
+                servings = servings.replace('servings', '').replace('serving', '').replace(' ', '').strip()
+                try:
+                    servings = int(servings)
+                except:
+                    servings = None
+            else:
+                servings = None
+            # Extract Nutrition Facts
+            nutrition_1 = soup.find('div',class_='recipe-nutrition-facts')
+            if nutrition_1:
+                nutrition_1 = nutrition_1.text
+                calories = re.search(r'(\d+) calories', nutrition_1)
+                calories = calories.group(1) if calories else None
+                try:
+                    calories = int(calories)
+                except:
+                    calories = None
+                carbs = re.search(r'(\d+)(?:g)? carbohydrate', nutrition_1)
+                carbs = carbs.group(1) if carbs else None
+                try:
+                    carbs = int(carbs)
+                except:
+                    carbs = None
+                protein = re.search(r'(\d+)(?:g)? protein', nutrition_1)
+                protein = protein.group(1) if protein else None
+                try:
+                    protein = int(protein)
+                except:
+                    protein = None
+                fat = re.search(r'(\d+)(?:g)? fat', nutrition_1)
+                fat = fat.group(1) if fat else None
+                try:
+                    fat = int(fat)
+                except:
+                    fat = None
+                sugar = re.search(r'(\d+)(?:g)? sugars', nutrition_1)
+                sugar = sugar.group(1) if sugar else None
+                try:
+                    sugar = int(sugar)
+                except:
+                    sugar = None
+                cholesterol = re.search(r'(\d+)(?:mg)? cholesterol', nutrition_1)
+                cholesterol = cholesterol.group(1) if cholesterol else None
+                try:
+                    cholesterol = int(cholesterol)
+                except:
+                    cholesterol = None
+                sodium = re.search(r'(\d+)(?:mg)? sodium', nutrition_1)
+                sodium = sodium.group(1) if sodium else None
+                try:
+                    sodium = int(sodium)
+                except:
+                    sodium = None
+                fiber = re.search(r'(\d+)(?:g)? fiber', nutrition_1)
+                fiber = fiber.group(1) if fiber else None
+                try:
+                    fiber = int(fiber)
+                except:
+                    fiber = None
+            else:
+                calories = None
+                carbs = None
+                protein = None
+                fat = None
+                sugar = None
+                cholesterol = None
+                sodium = None
+                fiber = None
+            # Only total time is listed and it is not consistent text, so pass on parsing times
+            preptime = ''
+            cooktime = ''
+            totaltime = ''
+            # Extract description
+            description_1 = soup.find('div',class_='recipe-tagline__text')
+            if description_1:
+                description = description_1.text
+                description = description[:500]
+            else:
+                description = ''
+            # Extract ingredients and instructions
+            ingredients = []
+            ingredients_1 = soup.find('ul',class_='recipe-ingredients__list')
+            if ingredients_1:
+                ingredients_2 = ingredients_1.find_all('li')
+                for ingredient in ingredients_2:
+                    ingred = ingredient.text
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('ol',class_='recipe-directions__list')
+            if instructions_1:
+                instructions_2 = instructions_1.find_all('li')
+                for instruction in instructions_2:
+                    instr = instruction.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "taste.com.au" in rec_url:
+            headers = {
+                'User-Agent': UserAgent().random,
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1',
+            }
+            page = fetch_explore_page(requests.get, rec_url, headers=headers)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings_1 = soup.find('li', text='Serves')
+            if servings_1:
+                servings = servings_1.find('span')
+                servings = servings.text
+                try:
+                    servings = int(servings)
+                except:
+                    servings = None
+            else:
+                servings = None
+            # This site does not list Nutrition Facts so assign None to each variable
+            calories = None
+            carbs = None
+            protein = None
+            fat = None
+            sugar = None
+            cholesterol = None
+            sodium = None
+            fiber = None
+            # Times not extracted due to difficulty with finding lis with Beautiful Soup
+            preptime = ''
+            cooktime = ''
+            totaltime = ''
+            # Extract description
             try:
-                description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='read-more').find('p')
+                description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='ellipsis-applied').find('p')
             except:
                 try:
-                    description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='read-more')
+                    description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='read-more').find('p')
                 except:
-                    description_1 = None
-        if description_1:
-            description = description_1.text
-            description = description[:500]
+                    try:
+                        description_1 = soup.find('div',class_='single-asset-description-block').find('div',class_='read-more')
+                    except:
+                        description_1 = None
+            if description_1:
+                description = description_1.text
+                description = description[:500]
+            else:
+                description = ''
+            # Extract ingredients and instructions
+            ingredients = []
+            ingredients_1 = soup.find('div',class_='recipe-ingredients-section')
+            if ingredients_1:
+                ingredients_2 = ingredients_1.find_all('div',class_='ingredient-description')
+                for ingredient in ingredients_2:
+                    ingred = ingredient.text
+                    ingred = ingred.strip()
+                    ingredients.append(ingred)
+            instructions = []
+            instructions_1 = soup.find('ul',class_='recipe-method-steps')
+            if instructions_1:
+                instructions_2 = instructions_1.find_all('div',class_='recipe-method-step-content')
+                for instruction in instructions_2:
+                    instr = instruction.text
+                    instr = instr.strip()
+                    instructions.append(instr)
+        elif "damndelicious.net" in rec_url:
+            scraper = cloudscraper.create_scraper()
+            page = fetch_explore_page(scraper.get, rec_url)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings = get_wprm_servings(soup)
+            # Assign Nutrition Facts to integer variables if listed on page
+            calories = get_wprm_calories(soup)
+            carbs = get_wprm_carbs(soup)
+            protein = get_wprm_protein(soup)
+            fat = get_wprm_fat(soup)
+            sugar = get_wprm_sugar(soup)
+            cholesterol = get_wprm_cholesterol(soup)
+            sodium = get_wprm_sodium(soup)
+            fiber = get_wprm_fiber(soup)
+            # Extract prep time, cook time, total time
+            preptime = get_wprm_preptime(soup)
+            cooktime = get_wprm_cooktime(soup)
+            totaltime = get_wprm_totaltime(soup)
+            # Extract description
+            description = get_wprm_description(soup)
+            # Extract ingredients and instructions
+            ingredients = get_wprm_ingredients(soup)
+            instructions = get_wprm_instructions(soup)
+        elif "easypeasyfoodie.com" in rec_url:
+            scraper = cloudscraper.create_scraper()
+            page = fetch_explore_page(scraper.get, rec_url)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings = get_wprm_servings(soup)
+            # Assign Nutrition Facts to integer variables if listed on page
+            calories = get_wprm_calories(soup)
+            carbs = get_wprm_carbs(soup)
+            protein = get_wprm_protein(soup)
+            fat = get_wprm_fat(soup)
+            sugar = get_wprm_sugar(soup)
+            cholesterol = get_wprm_cholesterol(soup)
+            sodium = get_wprm_sodium(soup)
+            fiber = get_wprm_fiber(soup)
+            # Extract prep time, cook time, total time
+            preptime = get_wprm_preptime(soup)
+            cooktime = get_wprm_cooktime(soup)
+            totaltime = get_wprm_totaltime(soup)
+            # Extract description
+            description = get_wprm_description(soup)
+            # Extract ingredients and instructions
+            ingredients = get_wprm_ingredients(soup)
+            instructions = []
+            # Find the main container for instructions
+            instructions_container = soup.find('div', class_='wprm-recipe-instructions-container')
+            if instructions_container:
+                instruction_groups = instructions_container.find_all('div', class_='wprm-recipe-instruction-group')
+                for group in instruction_groups:
+                    # Find all instruction list items within the group
+                    instruction_steps = group.find_all('li', class_='wprm-recipe-instruction')
+                    for step in instruction_steps:
+                        # Extract the instruction text
+                        instruction_text = step.find('div', class_='wprm-recipe-instruction-text')
+                        if instruction_text:
+                            # If there are nested <span> tags, extract their text
+                            span = instruction_text.find('span')
+                            if span:
+                                instructions.append(span.text.strip())
+                            else:
+                                instructions.append(instruction_text.text.strip())
+        elif any(link in rec_url for link in wprm_sites):
+            headers = {
+                'User-Agent': UserAgent().random,
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1',
+            }
+            page = fetch_explore_page(requests.get, rec_url, headers=headers)
+            soup = BeautifulSoup(page.text, 'html.parser')
+            photo_1 = soup.find('meta',attrs={"property": "og:image"})
+            if photo_1:
+                photo = photo_1['content']
+            else:
+                photo = ''
+            # Assign Servings to integer variable if it is listed on page
+            servings = get_wprm_servings(soup)
+            # Assign Nutrition Facts to integer variables if listed on page
+            calories = get_wprm_calories(soup)
+            carbs = get_wprm_carbs(soup)
+            protein = get_wprm_protein(soup)
+            fat = get_wprm_fat(soup)
+            sugar = get_wprm_sugar(soup)
+            cholesterol = get_wprm_cholesterol(soup)
+            sodium = get_wprm_sodium(soup)
+            fiber = get_wprm_fiber(soup)
+            # Extract prep time, cook time, total time
+            preptime = get_wprm_preptime(soup)
+            cooktime = get_wprm_cooktime(soup)
+            totaltime = get_wprm_totaltime(soup)
+            # Extract description
+            description = get_wprm_description(soup)
+            # Extract ingredients and instructions
+            ingredients = get_wprm_ingredients(soup)
+            instructions = get_wprm_instructions(soup)
+        # If a website is not manually implemented above, will use recipe-scrapers
+        # This is currently used by all country specific groups as well as explore-randomized-all
         else:
+            page = None
+            preptime = ''
+            cooktime = ''
+            totaltime = ''
             description = ''
-        # Extract ingredients and instructions
-        ingredients = []
-        ingredients_1 = soup.find('div',class_='recipe-ingredients-section')
-        if ingredients_1:
-            ingredients_2 = ingredients_1.find_all('div',class_='ingredient-description')
-            for ingredient in ingredients_2:
-                ingred = ingredient.text
-                ingred = ingred.strip()
-                ingredients.append(ingred)
-        instructions = []
-        instructions_1 = soup.find('ul',class_='recipe-method-steps')
-        if instructions_1:
-            instructions_2 = instructions_1.find_all('div',class_='recipe-method-step-content')
-            for instruction in instructions_2:
-                instr = instruction.text
-                instr = instr.strip()
-                instructions.append(instr)
-    elif "damndelicious.net" in rec_url:
-        scraper = cloudscraper.create_scraper()
-        try:
-            page = scraper.get(rec_url, timeout=16)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
             photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings = get_wprm_servings(soup)
-        # Assign Nutrition Facts to integer variables if listed on page
-        calories = get_wprm_calories(soup)
-        carbs = get_wprm_carbs(soup)
-        protein = get_wprm_protein(soup)
-        fat = get_wprm_fat(soup)
-        sugar = get_wprm_sugar(soup)
-        cholesterol = get_wprm_cholesterol(soup)
-        sodium = get_wprm_sodium(soup)
-        fiber = get_wprm_fiber(soup)
-        # Extract prep time, cook time, total time
-        preptime = get_wprm_preptime(soup)
-        cooktime = get_wprm_cooktime(soup)
-        totaltime = get_wprm_totaltime(soup)
-        # Extract description
-        description = get_wprm_description(soup)
-        # Extract ingredients and instructions
-        ingredients = get_wprm_ingredients(soup)
-        instructions = get_wprm_instructions(soup)
-    elif "easypeasyfoodie.com" in rec_url:
-        scraper = cloudscraper.create_scraper()
-        try:
-            page = scraper.get(rec_url, timeout=16)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings = get_wprm_servings(soup)
-        # Assign Nutrition Facts to integer variables if listed on page
-        calories = get_wprm_calories(soup)
-        carbs = get_wprm_carbs(soup)
-        protein = get_wprm_protein(soup)
-        fat = get_wprm_fat(soup)
-        sugar = get_wprm_sugar(soup)
-        cholesterol = get_wprm_cholesterol(soup)
-        sodium = get_wprm_sodium(soup)
-        fiber = get_wprm_fiber(soup)
-        # Extract prep time, cook time, total time
-        preptime = get_wprm_preptime(soup)
-        cooktime = get_wprm_cooktime(soup)
-        totaltime = get_wprm_totaltime(soup)
-        # Extract description
-        description = get_wprm_description(soup)
-        # Extract ingredients and instructions
-        ingredients = get_wprm_ingredients(soup)
-        instructions = []
-        # Find the main container for instructions
-        instructions_container = soup.find('div', class_='wprm-recipe-instructions-container')
-        if instructions_container:
-            instruction_groups = instructions_container.find_all('div', class_='wprm-recipe-instruction-group')
-            for group in instruction_groups:
-                # Find all instruction list items within the group
-                instruction_steps = group.find_all('li', class_='wprm-recipe-instruction')
-                for step in instruction_steps:
-                    # Extract the instruction text
-                    instruction_text = step.find('div', class_='wprm-recipe-instruction-text')
-                    if instruction_text:
-                        # If there are nested <span> tags, extract their text
-                        span = instruction_text.find('span')
-                        if span:
-                            instructions.append(span.text.strip())
-                        else:
-                            instructions.append(instruction_text.text.strip())
-    elif any(link in rec_url for link in wprm_sites):
-        headers = {
-            'User-Agent': UserAgent().random,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.5',
-            'Accept-Encoding': 'gzip, deflate',
-            'Connection': 'keep-alive',
-            'Upgrade-Insecure-Requests': '1',
-        }
-        try:
-            page = requests.get(rec_url, timeout=16, headers=headers)
-            soup = BeautifulSoup(page.text, 'html.parser')
-        except:
-            page = None
-            soup = BeautifulSoup('<html><body></body></html>', 'html.parser')
-        photo_1 = soup.find('meta',attrs={"property": "og:image"})
-        if photo_1:
-            photo = photo_1['content']
-        else:
-            photo = ''
-        # Assign Servings to integer variable if it is listed on page
-        servings = get_wprm_servings(soup)
-        # Assign Nutrition Facts to integer variables if listed on page
-        calories = get_wprm_calories(soup)
-        carbs = get_wprm_carbs(soup)
-        protein = get_wprm_protein(soup)
-        fat = get_wprm_fat(soup)
-        sugar = get_wprm_sugar(soup)
-        cholesterol = get_wprm_cholesterol(soup)
-        sodium = get_wprm_sodium(soup)
-        fiber = get_wprm_fiber(soup)
-        # Extract prep time, cook time, total time
-        preptime = get_wprm_preptime(soup)
-        cooktime = get_wprm_cooktime(soup)
-        totaltime = get_wprm_totaltime(soup)
-        # Extract description
-        description = get_wprm_description(soup)
-        # Extract ingredients and instructions
-        ingredients = get_wprm_ingredients(soup)
-        instructions = get_wprm_instructions(soup)
-    # If a website is not manually implemented above, will use recipe-scrapers
-    # This is currently used by all country specific groups as well as explore-randomized-all
-    else:
-        page = None
-        preptime = ''
-        cooktime = ''
-        totaltime = ''
-        description = ''
-        photo = ''
-        servings = None
-        calories = None
-        carbs = None
-        protein = None
-        fat = None
-        sugar = None
-        cholesterol = None
-        sodium = None
-        fiber = None
-        ingredients = []
-        instructions = []
-        headers = {
-            'User-Agent': UserAgent().random,
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.5',
-            'Accept-Encoding': 'gzip, deflate',
-            'Connection': 'keep-alive',
-            'Upgrade-Insecure-Requests': '1',
-        }
-        try:
-            page = requests.get(rec_url, timeout=16, headers=headers)
-            page.raise_for_status()
+            servings = None
+            calories = None
+            carbs = None
+            protein = None
+            fat = None
+            sugar = None
+            cholesterol = None
+            sodium = None
+            fiber = None
+            ingredients = []
+            instructions = []
+            headers = {
+                'User-Agent': UserAgent().random,
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.5',
+                'Accept-Encoding': 'gzip, deflate',
+                'Connection': 'keep-alive',
+                'Upgrade-Insecure-Requests': '1',
+            }
+            page = fetch_explore_page(requests.get, rec_url, headers=headers)
             scraper = scrape_html(page.text, org_url=page.url, supported_only=False)
             scraped = scraper.to_json()
 			# Extraction
@@ -1549,8 +1567,27 @@ def exploreRecipeDetail(rec_group, recnum):
             cholesterol = nutrition_values['cholesterol']
             sodium = nutrition_values['sodium']
             fiber = nutrition_values['fiber']
-        except:
-            page = None
+    except ExploreFetchError as error:
+        recipe_error_code = error.code
+        app.logger.info(
+            "Explore fetch failed: %s (upstream HTTP %s)",
+            error.code,
+            error.status,
+        )
+    except Exception:
+        app.logger.exception("Explore recipe parsing failed")
+        if not ingredients or not instructions:
+            recipe_error_code = "recipe_parse_error"
+    if recipe_error_code:
+        ingredients = []
+        instructions = []
+        photo = ""
+    elif not ingredients and not instructions:
+        recipe_error_code = "missing_recipe_data"
+    elif not ingredients:
+        recipe_error_code = "missing_ingredients"
+    elif not instructions:
+        recipe_error_code = "missing_instructions"
     if calories or carbs or protein or fat or sugar or cholesterol or sodium or fiber:
         nutrition = True
     else:
@@ -1716,7 +1753,7 @@ def exploreRecipeDetail(rec_group, recnum):
         rec_url=rec_url, rec_title=rec_title, preptime=preptime, cooktime=cooktime, totaltime=totaltime, description=description,
         photo=photo, ingredients=ingredients, instructions=instructions, form=form, calories=calories, carbs=carbs,
         protein=protein, fat=fat, sugar=sugar, cholesterol=cholesterol, sodium=sodium, fiber=fiber, nutrition=nutrition,
-        servings=servings, photo_server=photo_server, responsecode=responsecode, saved_recipe=saved_recipe)
+        servings=servings, photo_server=photo_server, responsecode=responsecode, saved_recipe=saved_recipe, recipe_error_code=recipe_error_code)
 
 # The function is used by explorePrintRecipe and exploreGeneratePDF routes
 # to transform variables from None to empty string if data not provided

@@ -2,6 +2,8 @@
 # From the Tamari directory, run: python tools/check_explore_domains.py
 # The checker uses http://localhost:4888 by default. Use --base-url for another instance.
 # Run the same command to resume, or give --checkpoint a new filename for a fresh scan.
+# Save report to file with this command: python -u tools/check_explore_domains.py 2>&1 | tee tools/explore-domain-report.txt
+# Make sure to remove the old explore-domain-progress.sqlite3 before running to start over
 
 """Sample Explore recipe pages and report the catalog impact of removing domains."""
 

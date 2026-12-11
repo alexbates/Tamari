@@ -2,10 +2,12 @@
 
 import argparse
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from math import isfinite
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import timedelta
+from math import ceil, isfinite
 from pathlib import Path
-from time import sleep
+from threading import Lock
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 import requests
@@ -14,6 +16,7 @@ from bs4 import BeautifulSoup
 
 CATALOG = Path(__file__).resolve().parents[1] / "app/static/explore-all-randomized.txt"
 SAMPLE_LIMIT = 10
+PROGRESS_INTERVAL_SECONDS = 60
 RECIPE_ERROR = "The retrieval or parsing of data for the requested recipe failed."
 
 
@@ -81,7 +84,7 @@ def check_recipe(session, base_url, recipe_url, line_number):
     return "unexpected page"
 
 
-def check_domain(base_url, samples, delay):
+def check_domain(base_url, samples, delay, record_completed):
     results = Counter()
     with requests.Session() as session:
         session.headers["Accept-Language"] = "en"
@@ -90,7 +93,17 @@ def check_domain(base_url, samples, delay):
                 sleep(delay)
             result = check_recipe(session, base_url, recipe_url, line_number)
             results[result] += 1
+            record_completed()
     return results
+
+
+def print_progress(completed, total, elapsed):
+    remaining = total - completed
+    eta = "estimating"
+    if completed:
+        seconds_left = ceil(elapsed * remaining / completed)
+        eta = str(timedelta(seconds=seconds_left))
+    print(f"Requests: {completed:,}/{total:,} completed, {remaining:,} remaining | ETA {eta}", flush=True)
 
 
 def print_report(counts, results, skipped):
@@ -155,16 +168,28 @@ def main():
     total_checks = sum(len(domain_samples) for domain_samples in samples.values())
     print(f"Checking {total_checks:,} recipes across {len(samples):,} domains at {base_url}", flush=True)
     results = {}
+    completed_checks = 0
+    progress_lock = Lock()
+
+    def record_completed():
+        nonlocal completed_checks
+        with progress_lock:
+            completed_checks += 1
+
+    started_at = monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         jobs = {}
         for domain, domain_samples in samples.items():
-            job = executor.submit(check_domain, base_url, domain_samples, args.delay)
+            job = executor.submit(check_domain, base_url, domain_samples, args.delay, record_completed)
             jobs[job] = domain
-        for job in as_completed(jobs):
-            results[jobs[job]] = job.result()
-            completed = len(results)
-            if completed % 25 == 0 or completed == len(jobs):
-                print(f"Checked {completed:,} of {len(jobs):,} domains", flush=True)
+        pending = set(jobs)
+        while pending:
+            done, pending = wait(pending, timeout=PROGRESS_INTERVAL_SECONDS)
+            for job in done:
+                results[jobs[job]] = job.result()
+            with progress_lock:
+                completed = completed_checks
+            print_progress(completed, total_checks, monotonic() - started_at)
 
     print_report(counts, results, skipped)
 

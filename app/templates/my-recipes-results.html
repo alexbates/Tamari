@@ -24,8 +24,6 @@
 			{{ _('There are no recipes to display.<br><br>On the recipe detail page, click the "Favorite" button to add a recipe to your favorites.') }}
 		{% elif recipe_collection == 'recents' %}
 			{{ _('There are no recents to display.<br><br>Go to the All Recipes page and click on a recipe.') }}
-		{% else %}
-			{{ _('There are no recipes in this category.') }}
 		{% endif %}
 	</p>
 	<p id="norecipematches" role="status" hidden>{{ _('No matching recipes.') }}</p>

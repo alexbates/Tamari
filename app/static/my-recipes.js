@@ -135,7 +135,7 @@ document.addEventListener('DOMContentLoaded', function() {
 			cursor = data.next_cursor;
 			hasMore = cursor !== null;
 			const noResults = !hasMore && !grid.firstElementChild;
-			empty.hidden = !noResults || query !== '';
+			empty.hidden = !noResults || query !== '' || empty.textContent.trim() === '';
 			noMatches.hidden = !noResults || query === '';
 		} catch (error) {
 			if (controller !== activeRequest) return;

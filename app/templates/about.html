@@ -20,6 +20,7 @@
 		</div>
 		<h3>{{ _('Changelog') }}</h3>
 		<div class="pblock changelog">
+			<b>{{ _('Version') }} 1.8:</b> Migrated to Flask 3. Expanded support to Debian 13 and Ubuntu 26.04 LTS. Discontinued support for Debian 11 while retaining support for Debian 12. Implemented infinite scrolling in My Recipes, enabling search-as-you-type to find recipes on all pages. Introduced modern pagination controls with adjustable items per page across multiple pages. Added an "Open in My Recipes" button to Explore for recipes that have already been saved. Added more descriptive error messages when recipe parsing fails. Improved Explore reliability by temporarily reducing the number of recipes in the Explore library.<br><br>
 			<b>{{ _('Version') }} 1.7.4:</b> Fixed an error when opening a recipe category with descending sort selected.<br><br>
 			<b>{{ _('Version') }} 1.7.3:</b> Fixed a CSRF vulnerability in account deletion.<br><br>
 			<b>{{ _('Version') }} 1.7.2:</b> Fixed vulnerabilities in email validation and recipe autofill. Improved autofill error messages and added a button to clear completed shopping list items.<br><br>

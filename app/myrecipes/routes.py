@@ -2029,6 +2029,32 @@ def editRecipe(hexid):
         mdescription=_('Use the provided form to edit details for the requested recipe.'), form=form, recipe=recipe,
         nutrition=nutrition, choices=choices)
 
+# Helpers for Advanced Search pagination
+ADV_SEARCH_PAGE_SIZES = (16, 32, 64)
+def advancedSearchPageSize(value):
+    default = app.config['ADV_SEARCH_RECIPES_PER_PAGE']
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return value if value in ADV_SEARCH_PAGE_SIZES else default
+def advancedSearchPageNumbers(page, last_page, neighbours=2):
+    if last_page <= neighbours * 2 + 5:
+        return list(range(1, last_page + 1))
+    width = neighbours * 2 + 1
+    first_number = min(max(2, page - neighbours), last_page - width)
+    last_number = first_number + width - 1
+    numbers = [1]
+    if first_number > 2:
+        numbers.append(2 if first_number == 3 else None)
+    numbers.extend(range(first_number, last_number + 1))
+    if last_number < last_page - 1:
+        numbers.append(
+            last_page - 1 if last_number == last_page - 2 else None
+        )
+    numbers.append(last_page)
+    return numbers
+
 @bp.route('/my-recipes/search', methods=['GET', 'POST'])
 @login_required
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
@@ -2038,8 +2064,9 @@ def advancedSearch():
     # this defaults to empty string if not provided
     query_string = request.args.get('query', '')
     page = request.args.get('page', 1, type=int)
-    # per_page variable is used for paginating the recipes object
-    per_page = app.config['ADV_SEARCH_RECIPES_PER_PAGE']
+    page = max(1, page)
+    # Recipes per page
+    per_page = advancedSearchPageSize(request.args.get('per_page'))
     # Base query (all recipes belonging to the user)
     recipes_query = db.session.query(
         Recipe.id,
@@ -2053,7 +2080,7 @@ def advancedSearch():
         Recipe.time_created,
         Recipe.ingredients,
         Recipe.instructions
-    ).filter(Recipe.user_id == user.id).order_by(func.lower(Recipe.title))
+    ).filter(Recipe.user_id == user.id).order_by(func.lower(Recipe.title), Recipe.id)
     # Read checkbox values from GET parameters; default to "y" (checked).
     o_title = request.args.get('o_title', 'y')
     o_category = request.args.get('o_category', 'y')
@@ -2086,54 +2113,44 @@ def advancedSearch():
     else:
         # No valid search term provided, query will return no recipes
         recipes_query = recipes_query.filter(false())
-    # Paginate the queried recipes
-    recipes = recipes_query.paginate(page=page, per_page=per_page, error_out=False)
-    # Build recipe_info array using external function
-    recipe_info = get_recipe_info(recipes)
-    # Paginate the recipe_info array in the same way that recipes is paginated
-    start_index = (page - 1) * per_page
-    end_index = start_index + per_page
-    recipe_info_paginated = recipe_info[start_index:end_index]
-    # Compute "showing" message numbers.
-    if recipes.total > 0:
-        rec_first = (page - 1) * per_page + 1
-        rec_last = (page - 1) * per_page + len(recipes.items)
-    else:
-        rec_first, rec_last = 0, 0
-    rec_count = recipes.total
-    next_url = url_for('myrecipes.advancedSearch',
-        query=query_string,
-        o_title=o_title,
-        o_category=o_category,
-        o_ingredients=o_ingredients,
-        o_instructions=o_instructions,
-        page=recipes.next_num) if recipes.has_next else None
-
-    prev_url = url_for('myrecipes.advancedSearch',
-        query=query_string,
-        o_title=o_title,
-        o_category=o_category,
-        o_ingredients=o_ingredients,
-        o_instructions=o_instructions,
-        page=recipes.prev_num) if recipes.has_prev else None
+    # Total matching recipes and number of pages
+    rec_count = recipes_query.order_by(None).count()
+    last_page = max(1, (rec_count + per_page - 1) // per_page)
+    # Keep requested page within the available range
+    page = max(1, min(page, last_page))
+    # Recipes for the current page
+    start = (page - 1) * per_page
+    recipes = recipes_query.offset(start).limit(per_page).all()
+    # Scheduled and last prepared dates for the current page
+    recipe_info_paginated = get_recipe_info(recipes)
+    # First and last recipe numbers displayed in pagination
+    rec_first = start + 1 if rec_count else 0
+    rec_last = min(start + per_page, rec_count)
+    # Numbered pagination for desktop and mobile
+    page_numbers = advancedSearchPageNumbers(page, last_page)
+    page_numbers_mobile = advancedSearchPageNumbers(page, last_page, neighbours=1)
     form = AdvancedSearchForm()
     # Only prepopulate the search field from GET when handling a GET request.
     if request.method == "GET" and query_string:
         form.search.data = query_string
     if form.validate_on_submit():
-        # Argument dictionary always includes checkbox states
+        # Argument dictionary includes checkbox states and recipes per page
         args = {
             'query': form.search.data.strip(),
             'o_title': "y" if request.form.get('o_title') == "y" else "n",
             'o_category': "y" if request.form.get('o_category') == "y" else "n",
             'o_ingredients': "y" if request.form.get('o_ingredients') == "y" else "n",
-            'o_instructions': "y" if request.form.get('o_instructions') == "y" else "n"
+            'o_instructions': "y" if request.form.get('o_instructions') == "y" else "n",
+            'per_page': advancedSearchPageSize(request.form.get('per_page'))
         }
         return redirect(url_for('myrecipes.advancedSearch', **args))
     return render_template('advanced-search.html', title=_('Advanced Search'),
         mdescription=_('Search your recipes by title, category, ingredients, and instructions.'), user=user, query_string=query_string,
-        recipes=recipes.items, form=form, next_url=next_url, prev_url=prev_url, recipe_info_paginated=recipe_info_paginated,
-        rec_first=rec_first, rec_last=rec_last, rec_count=rec_count)
+        recipes=recipes, form=form, recipe_info_paginated=recipe_info_paginated,
+        page=page, last_page=last_page, per_page=per_page, page_sizes=ADV_SEARCH_PAGE_SIZES,
+        page_numbers=page_numbers, page_numbers_mobile=page_numbers_mobile,
+        rec_first=rec_first, rec_last=rec_last, rec_count=rec_count,
+        o_title=o_title, o_category=o_category, o_ingredients=o_ingredients, o_instructions=o_instructions)
         
 # The following page is used to debug photo uploads
 # Much of the same photo upload code is used in the Add Recipe and Edit Recipe Routes

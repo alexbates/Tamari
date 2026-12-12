@@ -55,7 +55,7 @@ class Config(object):
     REGISTRATION_VERIFICATION_REQUIRED = os.environ.get('REGISTRATION_VERIFICATION_REQUIRED', 'False') == 'True'
     # Number of recipes returned by each My Recipes fetch
     MY_RECIPES_FETCH_SIZE = 32
-    ADV_SEARCH_RECIPES_PER_PAGE = 50
+    ADV_SEARCH_RECIPES_PER_PAGE = 32
     CAT_RECIPES_PER_PAGE = 50
     EXPLORE_RECIPES_PER_PAGE = 32
     # For Meal Planner (Completed)

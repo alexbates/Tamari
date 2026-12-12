@@ -4,7 +4,7 @@
 	<link href="{{ url_for('static', filename='master.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<link href="{{ url_for('static', filename='explore-group.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<script src="{{ url_for('static', filename='explore-image-loader.js', _external=True) }}"></script>
-	<script src="{{ url_for('static', filename='explore-pagination.js', _external=True) }}" defer></script>
+	<script src="{{ url_for('static', filename='pagination.js', _external=True) }}" data-storage-key="exploreRecipesPerPage" data-page-sizes="16,32,64" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -57,7 +57,7 @@
 			{% endif %}
 			<label class="pagination-size">
 				{{ _('Recipes per page') }}
-				<select id="recipes-per-page" autocomplete="off">
+				<select id="items-per-page" autocomplete="off">
 					{% for size in page_sizes %}
 					<option value="{{ size }}"{% if size == per_page %} selected{% endif %}>{{ size }}</option>
 					{% endfor %}

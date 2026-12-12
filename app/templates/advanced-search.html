@@ -3,6 +3,7 @@
 {% block styles %}
 	<link href="{{ url_for('static', filename='master.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<link href="{{ url_for('static', filename='advanced-search.css', _external=True) }}" rel='stylesheet' type='text/css'>
+	<script src="{{ url_for('static', filename='pagination.js', _external=True) }}" data-storage-key="advancedSearchRecipesPerPage" data-page-sizes="16,32,64" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -32,6 +33,7 @@
 		<div class="searchform">
 			<form method="post" class="form">
 				{{ form.hidden_tag() }}
+				<input type="hidden" name="per_page" id="search-per-page">
 				<div class="searchprefs">
 					<span>{{ _('Find By') }}:</span>
 					<label class="checkbox">
@@ -63,7 +65,7 @@
 		</div>
 
 		{% if recipes %}
-		<div id="showing-msg">{{ _('Showing %(rec_first)s - %(rec_last)s of %(rec_count)s recipes.', rec_first=rec_first, rec_last=rec_last, rec_count=rec_count) }}</div>
+		<div id="showing-msg">{{ _("Showing results for '%(query)s'.", query=query_string) }}</div>
 		{% if user.pref_size == 0 %}
 		<div id="recipecont" class="recipe1cont">
 		{% for item in recipes %}
@@ -139,20 +141,41 @@
 		<p id="showing-msg">{{ _('No results found for search term.') }}</p>
 		{% endif %}
 		
-		{% if prev_url or next_url %}
-		<div class="prevnext">
-			{% if prev_url %}
-			<button class="btn-prev" onclick="window.location.href='{{ prev_url }}';" aria-label="{{ _('Navigate to previous page') }}">
-				<span class="btn-prev-icon"><img id="previmg" src="{{ url_for('static', filename='prev.png', _external=True) }}" alt="{{ _('Previous') }}"></span>
-				<span class="btn-prev-text">{{ _('Previous') }}</span>
-			</button>
+		{% if recipes %}
+		{% macro pagination_links(numbers) %}
+			{% for number in numbers %}
+				{% if number is none %}
+					<span class="pagination-gap" aria-hidden="true">…</span>
+				{% elif number == page %}
+					<span class="btn-page" aria-current="page" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</span>
+				{% else %}
+					<a class="btn-page" href="{{ url_for('myrecipes.advancedSearch', query=query_string, o_title=o_title, o_category=o_category, o_ingredients=o_ingredients, o_instructions=o_instructions, page=number, per_page=per_page) }}" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</a>
+				{% endif %}
+			{% endfor %}
+		{% endmacro %}
+		<div class="pagination">
+			<span class="pagination-text">
+				{{ _('Showing %(rec_first)s–%(rec_last)s of %(rec_count)s recipes.',
+					rec_first='{:,}'.format(rec_first),
+					rec_last='{:,}'.format(rec_last),
+					rec_count='{:,}'.format(rec_count)) }}
+			</span>
+			{% if last_page > 1 %}
+			<nav class="pagination-pages" aria-label="{{ _('Search results pages') }}">
+				{{ pagination_links(page_numbers) }}
+			</nav>
+			<nav class="pagination-pages pagination-mobile" aria-label="{{ _('Search results pages') }}">
+				{{ pagination_links(page_numbers_mobile) }}
+			</nav>
 			{% endif %}
-			{% if next_url %}
-			<button class="btn-next" onclick="window.location.href='{{ next_url }}';" aria-label="{{ _('Navigate to next page') }}">
-				<span class="btn-next-text">{{ _('Next') }}</span>
-				<span class="btn-next-icon"><img id="nextimg" src="{{ url_for('static', filename='next.png', _external=True) }}" alt="{{ _('Next') }}"></span>
-			</button>
-			{% endif %}
+			<label class="pagination-size">
+				{{ _('Recipes per page') }}
+				<select id="items-per-page" autocomplete="off">
+					{% for size in page_sizes %}
+					<option value="{{ size }}"{% if size == per_page %} selected{% endif %}>{{ size }}</option>
+					{% endfor %}
+				</select>
+			</label>
 		</div>
 		{% endif %}
 	</div>

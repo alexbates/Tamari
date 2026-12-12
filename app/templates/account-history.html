@@ -3,6 +3,7 @@
 {% block styles %}
 	<link href="{{ url_for('static', filename='master.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<link href="{{ url_for('static', filename='account-history.css', _external=True) }}" rel='stylesheet' type='text/css'>
+	<script src="{{ url_for('static', filename='pagination.js', _external=True) }}" data-storage-key="accountHistoryPerPage" data-page-sizes="15,30,60" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -112,20 +113,42 @@
 			</div>
 			{% endfor %}
 		</div>
-		{% if prev_url or next_url %}
-		<div class="prevnext">
-			{% if prev_url %}
-			<button class="btn-prev" onclick="window.location.href='{{ prev_url }}';" aria-label="{{ _('Navigate to previous page') }}">
-				<span class="btn-prev-icon"><img id="previmg" src="{{ url_for('static', filename='prev.png', _external=True) }}" alt="{{ _('Previous') }}"></span>
-				<span class="btn-prev-text">{{ _('Previous') }}</span>
-			</button>
+
+		{% if item_count %}
+		{% macro pagination_links(numbers) %}
+			{% for number in numbers %}
+				{% if number is none %}
+					<span class="pagination-gap" aria-hidden="true">…</span>
+				{% elif number == page %}
+					<span class="btn-page" aria-current="page" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</span>
+				{% else %}
+					<a class="btn-page" href="{{ url_for('account.accountHistory', page=number, per_page=per_page) }}" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</a>
+				{% endif %}
+			{% endfor %}
+		{% endmacro %}
+		<div class="pagination">
+			<span class="pagination-text">
+				{{ _('Showing %(item_first)s–%(item_last)s of %(item_count)s items.',
+					item_first='{:,}'.format(item_first),
+					item_last='{:,}'.format(item_last),
+					item_count='{:,}'.format(item_count)) }}
+			</span>
+			{% if last_page > 1 %}
+			<nav class="pagination-pages" aria-label="{{ _('Account history pages') }}">
+				{{ pagination_links(page_numbers) }}
+			</nav>
+			<nav class="pagination-pages pagination-mobile" aria-label="{{ _('Account history pages') }}">
+				{{ pagination_links(page_numbers_mobile) }}
+			</nav>
 			{% endif %}
-			{% if next_url %}
-			<button class="btn-next" onclick="window.location.href='{{ next_url }}';" aria-label="{{ _('Navigate to next page') }}">
-				<span class="btn-next-text">{{ _('Next') }}</span>
-				<span class="btn-next-icon"><img id="nextimg" src="{{ url_for('static', filename='next.png', _external=True) }}" alt="{{ _('Next') }}"></span>
-			</button>
-			{% endif %}
+			<label class="pagination-size">
+				{{ _('Items per page') }}
+				<select id="items-per-page" autocomplete="off">
+					{% for size in page_sizes %}
+					<option value="{{ size }}"{% if size == per_page %} selected{% endif %}>{{ size }}</option>
+					{% endfor %}
+				</select>
+			</label>
 		</div>
 		{% endif %}
 	</div>

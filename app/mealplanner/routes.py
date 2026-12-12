@@ -267,12 +267,38 @@ def mealPlanner():
         dayswithmeals=dayswithmeals, month=month, query_string=query_string, query_string_full=query_string_full, query_count=query_count, 
         compactmonth=compactmonth, mealsinmonth=mealsinmonth, month_with_meals=month_with_meals)
 
+# Helpers for Meal Planner pagination
+MEAL_PLANNER_PAGE_SIZES = (25, 50, 100)
+def mealPlannerPageSize(value):
+    default = app.config['MEAL_PLANS_PER_PAGE']
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return value if value in MEAL_PLANNER_PAGE_SIZES else default
+def mealPlannerPageNumbers(page, last_page, neighbours=2):
+    if last_page <= neighbours * 2 + 5:
+        return list(range(1, last_page + 1))
+    width = neighbours * 2 + 1
+    first_number = min(max(2, page - neighbours), last_page - width)
+    last_number = first_number + width - 1
+    numbers = [1]
+    if first_number > 2:
+        numbers.append(2 if first_number == 3 else None)
+    numbers.extend(range(first_number, last_number + 1))
+    if last_number < last_page - 1:
+        numbers.append(
+            last_page - 1 if last_number == last_page - 2 else None
+        )
+    numbers.append(last_page)
+    return numbers
+
 @bp.route('/meal-planner/completed')
 @login_required
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
 def mealPlannerCompleted():
     user = User.query.filter_by(email=current_user.email).first_or_404()
-    plannedmeals = user.planned_meals.order_by(MealRecipe.date.desc()).all()
+    plannedmeals = user.planned_meals.order_by(MealRecipe.date.desc(), MealRecipe.id.desc()).all()
     # Create 2D arrays to hold compact date and full date for past year, past month, and past week
     w, year_h, month_h, week_h, fiveyear_h = 2, 365, 30, 7, 1825
     fiveyear = [[0 for x in range(w)] for y in range(fiveyear_h)]
@@ -297,42 +323,45 @@ def mealPlannerCompleted():
     compactfiveyear = []
     for d in fiveyear:
         compactfiveyear.append(d[0])
-    # Get page number from URL query string
-    page = request.args.get('page', 1, type=int)
-    # per_page variable is used for paginating the recipes object
-    per_page = app.config['MEAL_PLANS_PER_PAGE']
-    # Calculate the start and end indices for pagination
-    start_index = (page - 1) * per_page
-    end_index = start_index + per_page
-    # Paginate the sorted_events array
-    plannedmeals_paginated = plannedmeals[start_index:end_index]
-    # Create next and previous URLs for pagination
-    next_url = url_for('mealplanner.mealPlannerCompleted', page=page + 1) if end_index < len(plannedmeals) else None
-    prev_url = url_for('mealplanner.mealPlannerCompleted', page=page - 1) if start_index > 0 else None
-    # Create array that contains all items from "plannedmeals" except those outside 1year/1month/1week window
+    # Only include completed meals from the past five years
     mealsinfiveyear = []
     for meal in plannedmeals:
         if meal.date in compactfiveyear:
             mealsinfiveyear.append(meal)
-    # Create 2D array to store recipe info, it will somewhat mirror plannedmeals_paginated
-    w2, h2 = 3, len(plannedmeals)
-    recdetails = [[0 for x in range(w2)] for y in range(h2)]
-    mealiteration = 0
-    for meal in plannedmeals:
+    # Items per page
+    per_page = mealPlannerPageSize(request.args.get('per_page'))
+    # Total completed meals and number of pages
+    item_count = len(mealsinfiveyear)
+    last_page = max(1, (item_count + per_page - 1) // per_page)
+    # Keep requested page within the available range
+    page = request.args.get('page', 1, type=int)
+    page = max(1, min(page, last_page))
+    # Completed meals for the current page
+    start = (page - 1) * per_page
+    plannedmeals_paginated = mealsinfiveyear[start:start + per_page]
+    # First and last item numbers displayed in pagination
+    item_first = start + 1 if item_count else 0
+    item_last = min(start + per_page, item_count)
+    # Numbered pagination for desktop and mobile
+    page_numbers = mealPlannerPageNumbers(page, last_page)
+    page_numbers_mobile = mealPlannerPageNumbers(page, last_page, neighbours=1)
+    # Recipe details for meals on the current page
+    recdetails = []
+    for meal in plannedmeals_paginated:
         recipe = Recipe.query.filter_by(id=meal.recipe_id).first_or_404()
-        recdetails[mealiteration][0] = recipe.title
-        recdetails[mealiteration][1] = recipe.category
-        recdetails[mealiteration][2] = recipe.hex_id
-        mealiteration += 1
+        recdetails.append([recipe.title, recipe.category, recipe.hex_id])
     # Array to store dates for template on current page
     dayspaginated = []
     for meal in plannedmeals_paginated:
         if meal.date not in dayspaginated:
             dayspaginated.append(meal.date)
     return render_template('meal-planner-completed.html', title=_('Meal Planner (Completed)'),
-        mdescription=_('View Recipes that have been completed in the Meal Planner.'), plannedmeals=plannedmeals, recdetails=recdetails,
-        plannedmeals_paginated=plannedmeals_paginated, next_url=next_url, prev_url=prev_url, dayspaginated=dayspaginated, 
-        compactfiveyear=compactfiveyear, mealsinfiveyear=mealsinfiveyear, fiveyear=fiveyear)
+        mdescription=_('View Recipes that have been completed in the Meal Planner.'),
+        recdetails=recdetails, plannedmeals_paginated=plannedmeals_paginated,
+        dayspaginated=dayspaginated, mealsinfiveyear=mealsinfiveyear, fiveyear=fiveyear,
+        page=page, last_page=last_page, per_page=per_page, page_sizes=MEAL_PLANNER_PAGE_SIZES,
+        page_numbers=page_numbers, page_numbers_mobile=page_numbers_mobile,
+        item_first=item_first, item_last=item_last, item_count=item_count)
 
 @bp.route('/remove-plan/<hexid>')
 @login_required

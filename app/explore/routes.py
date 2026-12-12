@@ -3,7 +3,6 @@ from flask_babel import _
 from app import app, db, limiter
 from app.explore.forms import ExploreSearchForm, EmptyForm
 from flask_login import current_user, login_user, logout_user, login_required
-from flask_paginate import Pagination
 from app.models import Recipe, NutritionalInfo
 from urllib.parse import urlparse
 from PIL import Image
@@ -16,6 +15,32 @@ import secrets, time, random, os, imghdr, requests, re, urllib.request, io, base
 from cloudscraper.exceptions import CloudflareCode1020, CloudflareException
 from app.explore import bp
 from config import Config
+
+# Helpers for Explore pagination
+EXPLORE_PAGE_SIZES = (16, 32, 64)
+def explorePageSize(value):
+    default = app.config['EXPLORE_RECIPES_PER_PAGE']
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return value if value in EXPLORE_PAGE_SIZES else default
+def explorePageNumbers(page, last_page, neighbours=2):
+    if last_page <= neighbours * 2 + 5:
+        return list(range(1, last_page + 1))
+    width = neighbours * 2 + 1
+    first_number = min(max(2, page - neighbours), last_page - width)
+    last_number = first_number + width - 1
+    numbers = [1]
+    if first_number > 2:
+        numbers.append(2 if first_number == 3 else None)
+    numbers.extend(range(first_number, last_number + 1))
+    if last_number < last_page - 1:
+        numbers.append(
+            last_page - 1 if last_number == last_page - 2 else None
+        )
+    numbers.append(last_page)
+    return numbers
 
 @bp.route('/explore', methods=['GET', 'POST'])
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
@@ -46,7 +71,8 @@ def explore():
     default_photos = (defaults * (100 // len(defaults) + 1))[:100]
     form = ExploreSearchForm()
     if form.validate_on_submit():
-        return redirect(url_for('explore.exploreSearch', query=form.search.data))
+        per_page = explorePageSize(request.form.get('per_page'))
+        return redirect(url_for('explore.exploreSearch', query=form.search.data, per_page=per_page))
     return render_template('explore.html', title=_('Explore'),
         mdescription=_('Explore page allows you to browse and search a collection of over 100,000 recipes.'),
         rec_all=rec_all, form=form, default_photos=default_photos)
@@ -68,15 +94,17 @@ def exploreSearch():
             app.root_path + "/static/explore-all-randomized.txt", "r", encoding="utf-8"
         )
         filelines = readfile.readlines()
-        for line in filelines:
+        recipes = []
+        for count, line in enumerate(filelines, start=1):
             x = line.split(";")
+            if len(x) < 2:
+                continue
             if len(x) == 2:
                 x.append(" ")
             url = urlparse(x[0]).netloc
             new_url = url.replace("www.","")
             newline = [x[1], new_url, x[0], count, x[2]]
             all_recipes.append(newline)
-            count += 1
         readfile.close()
         query_items = query_string.split(" ")
         # rec_count is number of recipes in recipes array
@@ -96,38 +124,23 @@ def exploreSearch():
                 rec_count += 1
     else:
         filelines = []
-    PER_PAGE = app.config['EXPLORE_RECIPES_PER_PAGE']
-    # if page parameter not present in query string, it defaults to 1, also converted to int
-    page = request.args.get('page', 1, type=int)
-    # curr_page is used to build urls for next and previous page in explore search template
-    if page:
-        curr_page = page
-    else:
-        curr_page = 1
-    # i is the starting index for slicing the recipes list
-    i=(page-1)*PER_PAGE
-    # subset of recipes, recipes for current page
-    recipes_page = recipes[i:i+PER_PAGE]
-    # rec_first (x) and rec_last (y) are used for "showing x-y of z" in template
-    if len(recipes_page) > 0:
-        # make rec_first the recipe count (6th item of recipe) for first recipe on page
-        try:
-            rec_first = recipes_page[0]
-            rec_first = rec_first[5]
-        except:
-            rec_first = 0
-        # make rec_last the recipe count (6th item of recipe) for last recipe on page
-        try:
-            rec_last = recipes_page[len(recipes_page)-1]
-            rec_last = rec_last[5]
-        except:
-            rec_last = 0
-    # if no recipes on current page, set rec_first and rec_last to 0
-    else:
-        rec_first = 0
-        rec_last = 0
+    # Recipes per page
+    per_page = explorePageSize(request.args.get('per_page'))
+    # Total matching recipes and number of pages
     rec_count = len(recipes)
-    pagination = Pagination(page=page, per_page=PER_PAGE, total=len(recipes), search=False, record_name='recipes')
+    last_page = max(1, (rec_count + per_page - 1) // per_page)
+    # Keep requested page within the available range
+    page = request.args.get('page', 1, type=int)
+    page = max(1, min(page, last_page))
+    # Recipes for the current page
+    start = (page - 1) * per_page
+    recipes_page = recipes[start:start + per_page]
+    # First and last recipe numbers displayed in pagination
+    rec_first = start + 1 if rec_count else 0
+    rec_last = min(start + per_page, rec_count)
+    # Numbered pagination for desktop and mobile
+    page_numbers = explorePageNumbers(page, last_page)
+    page_numbers_mobile = explorePageNumbers(page, last_page, neighbours=1)
     # Default photos are shuffled and displayed immediately on page load
     # Photos are later loaded client side from recipe websites and replace defaults upon successful loading
     defaults = ['default01.png', 'default02.png', 'default03.png', 'default04.png', 'default05.png', 'default06.png', 'default07.png',
@@ -137,9 +150,10 @@ def exploreSearch():
     random.shuffle(defaults)
     default_photos = (defaults * (100 // len(defaults) + 1))[:100]
     return render_template('explore-search.html', title=_('Explore Search'),
-        mdescription=_('Search results for the Explore page, all matching recipes are shown here.'),
-        recipes=recipes_page, pagination=pagination, curr_page=curr_page, page=page, rec_first=rec_first, rec_last=rec_last,
-        rec_count=rec_count, query_string=query_string, default_photos=default_photos)
+        mdescription=_('Search results for the Explore page, all matching recipes are shown here.'), recipes=recipes_page, page=page, 
+        last_page=last_page, per_page=per_page, page_sizes=EXPLORE_PAGE_SIZES, page_numbers=page_numbers, 
+        page_numbers_mobile=page_numbers_mobile, rec_first=rec_first, rec_last=rec_last, rec_count=rec_count,
+        query_string=query_string, default_photos=default_photos)
 
 @bp.route('/explore/group/<group>')
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
@@ -260,42 +274,34 @@ def exploreGroup(group):
         readfile = open(app.root_path + "/static/explore-blank.txt", "r", encoding="utf-8")
     filelines = readfile.readlines()
     recipes = []
-    count = 1
-    if len(filelines) > 2:
-        for line in filelines:
-            x = line.split(";")
-            if len(x) == 2:
-                x.append(" ")
-            url = urlparse(x[0]).netloc
-            new_url = url.replace("www.","")
-            newline = [x[1], new_url, x[0], count, x[2]]
-            recipes.append(newline)
-            count += 1
+    for count, line in enumerate(filelines, start=1):
+        x = line.split(";")
+        if len(x) < 2:
+            continue
+        if len(x) == 2:
+            x.append(" ")
+        url = urlparse(x[0]).netloc
+        new_url = url.replace("www.","")
+        newline = [x[1], new_url, x[0], count, x[2]]
+        recipes.append(newline)
     readfile.close()
-    PER_PAGE = app.config['EXPLORE_RECIPES_PER_PAGE']
-    page = request.args.get('page', 1, type=int)
-    if page:
-        curr_page = page
-    else:
-        curr_page = 1
-    i=(page-1)*PER_PAGE
-    recipes_page = recipes[i:i+PER_PAGE]
-    if len(filelines) > 2:
-        try:
-            rec_first = recipes_page[0]
-            rec_first = rec_first[3]
-        except:
-            rec_first = 0
-        try:
-            rec_last = recipes_page[len(recipes_page)-1]
-            rec_last = rec_last[3]
-        except:
-            rec_last = 0
-    else:
-        rec_first = 0
-        rec_last = 0
+    # Recipes per page
+    per_page = explorePageSize(request.args.get('per_page'))
+    # Total recipes and number of pages
     rec_count = len(recipes)
-    pagination = Pagination(page=page, per_page=PER_PAGE, total=len(recipes), search=False, record_name='recipes')
+    last_page = max(1, (rec_count + per_page - 1) // per_page)
+    # Keep requested page within the available range
+    page = request.args.get('page', 1, type=int)
+    page = max(1, min(page, last_page))
+    # Recipes for the current page
+    start = (page - 1) * per_page
+    recipes_page = recipes[start:start + per_page]
+    # First and last recipe numbers displayed in pagination
+    rec_first = start + 1 if rec_count else 0
+    rec_last = min(start + per_page, rec_count)
+    # Numbered pagination for desktop and mobile
+    page_numbers = explorePageNumbers(page, last_page)
+    page_numbers_mobile = explorePageNumbers(page, last_page, neighbours=1)
     # Default photos are shuffled and displayed immediately on page load
     # Photos are later loaded client side from recipe websites and replace defaults upon successful loading
     defaults = ['default01.png', 'default02.png', 'default03.png', 'default04.png', 'default05.png', 'default06.png', 'default07.png',
@@ -305,8 +311,10 @@ def exploreGroup(group):
     random.shuffle(defaults)
     default_photos = (defaults * (100 // len(defaults) + 1))[:100]
     return render_template('explore-group.html', title=group_title, mdescription=_('All recipes are listed for the selected Explore category.'),
-        recipes=recipes_page, pagination=pagination, group=group, group_title=group_title, curr_page=curr_page, rec_first=rec_first,
-        rec_last=rec_last, rec_count=rec_count, default_photos=default_photos)
+        recipes=recipes_page, group=group, group_title=group_title, page=page,
+        last_page=last_page, per_page=per_page, page_sizes=EXPLORE_PAGE_SIZES, page_numbers=page_numbers,
+        page_numbers_mobile=page_numbers_mobile, rec_first=rec_first, rec_last=rec_last, rec_count=rec_count,
+        default_photos=default_photos)
 
 # Functions for parsing data from WP Recipe Maker Wordpress plugin
 # Used by exploreRecipeDetail route

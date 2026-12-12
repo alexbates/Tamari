@@ -4,6 +4,7 @@
 	<link href="{{ url_for('static', filename='master.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<link href="{{ url_for('static', filename='explore.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<script src="{{ url_for('static', filename='explore-image-loader.js', _external=True) }}"></script>
+	<script src="{{ url_for('static', filename='explore-pagination.js', _external=True) }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -14,7 +15,8 @@
 		<div class="searchform">
 			<form method="post" novalidate>
 				{{ form.hidden_tag() }}
-				{{ form.search(class="search-input", id="exploresearch", placeholder=_('Search 400,000+ Recipes')) }}
+				<input type="hidden" name="per_page" id="explore-per-page">
+				{{ form.search(class="search-input", id="exploresearch", placeholder=_('Search 230,000+ Recipes')) }}
 				<button class="search-btn" name="submit" type="submit">
 					<span class="searchbtn-icon"><img id="searchimg" src="{{ url_for('static', filename='search.png', _external=True) }}" alt="{{ _('Search recipes') }}"></span>
 				</button>

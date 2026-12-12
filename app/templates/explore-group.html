@@ -4,6 +4,7 @@
 	<link href="{{ url_for('static', filename='master.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<link href="{{ url_for('static', filename='explore-group.css', _external=True) }}" rel='stylesheet' type='text/css'>
 	<script src="{{ url_for('static', filename='explore-image-loader.js', _external=True) }}"></script>
+	<script src="{{ url_for('static', filename='explore-pagination.js', _external=True) }}" defer></script>
 {% endblock %}
 
 {% block content %}
@@ -12,7 +13,6 @@
 		{% if recipes %}
 
 		<h2>{{ group_title }}</h2>
-		<p id="showing-msg">{{ _('Showing %(rec_first)s - %(rec_last)s of %(rec_count)s recipes.', rec_first=rec_first, rec_last=rec_last, rec_count=rec_count) }}</p>
 		<div id="recipecont" class="recipe2cont">
 			{% for recipe in recipes %}
 			<a href="{{ url_for('explore.exploreRecipeDetail', recnum=recipe[3], rec_group=group) }}" class="r2a" tabindex="-1">
@@ -29,22 +29,41 @@
 			{% endfor %}
 		</div>
 			
-		{% if pagination.has_prev or pagination.has_next %}
-		<div class="prevnext">
-			{% if pagination.has_prev %}
-			<button class="btn-prev" onclick="window.location.href='{{ url_for('explore.exploreGroup', page=curr_page - 1, group=group) }}';" aria-label="{{ _('Navigate to previous page') }}">
-				<span class="btn-prev-icon"><img id="previmg" src="{{ url_for('static', filename='prev.png', _external=True) }}" alt="{{ _('Previous') }}"></span>
-				<span class="btn-prev-text">{{ _('Previous') }}</span>
-			</button>
+		{% macro pagination_links(numbers) %}
+			{% for number in numbers %}
+				{% if number is none %}
+					<span class="pagination-gap" aria-hidden="true">…</span>
+				{% elif number == page %}
+					<span class="btn-page" aria-current="page" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</span>
+				{% else %}
+					<a class="btn-page" href="{{ url_for('explore.exploreGroup', group=group, page=number, per_page=per_page) }}" aria-label="{{ _('Page %(number)s', number=number) }}">{{ number }}</a>
+				{% endif %}
+			{% endfor %}
+		{% endmacro %}
+		<div class="pagination">
+			<span class="pagination-text">
+				{{ _('Showing %(rec_first)s–%(rec_last)s of %(rec_count)s recipes.',
+					rec_first='{:,}'.format(rec_first),
+					rec_last='{:,}'.format(rec_last),
+					rec_count='{:,}'.format(rec_count)) }}
+			</span>
+			{% if last_page > 1 %}
+			<nav class="pagination-pages" aria-label="{{ _('Recipe pages') }}">
+				{{ pagination_links(page_numbers) }}
+			</nav>
+			<nav class="pagination-pages pagination-mobile" aria-label="{{ _('Recipe pages') }}">
+				{{ pagination_links(page_numbers_mobile) }}
+			</nav>
 			{% endif %}
-			{% if pagination.has_next %}
-			<button class="btn-next" onclick="window.location.href='{{ url_for('explore.exploreGroup', page=curr_page + 1, group=group) }}';" aria-label="{{ _('Navigate to next page') }}">
-				<span class="btn-next-text">{{ _('Next') }}</span>
-                <span class="btn-next-icon"><img id="nextimg" src="{{ url_for('static', filename='next.png', _external=True) }}" alt="{{ _('Next') }}"></span>
-            </button>
-			{% endif %}
+			<label class="pagination-size">
+				{{ _('Recipes per page') }}
+				<select id="recipes-per-page" autocomplete="off">
+					{% for size in page_sizes %}
+					<option value="{{ size }}"{% if size == per_page %} selected{% endif %}>{{ size }}</option>
+					{% endfor %}
+				</select>
+			</label>
 		</div>
-		{% endif %}
 
 		{% else %}
 		<h2 class="errorh2">{{ _('Error') }}</h2>

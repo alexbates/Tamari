@@ -23,11 +23,32 @@ Tamari aims to acknowledge vulnerability reports within 72 hours and complete an
 
 The following remediation targets apply to confirmed vulnerabilities:
 
-SEVERITY	TARGET REMEDIATION
-Critical	7 days
-High     	14 days
-Moderate	40 days
-Low			90 days
+<table>
+  <thead>
+    <tr>
+      <th width="160">Severity</th>
+      <th width="220">Target Remediation</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center">Critical</td>
+      <td align="center">7 days</td>
+    </tr>
+    <tr>
+      <td align="center">High</td>
+      <td align="center">14 days</td>
+    </tr>
+    <tr>
+      <td align="center">Moderate</td>
+      <td align="center">40 days</td>
+    </tr>
+    <tr>
+      <td align="center">Low</td>
+      <td align="center">90 days</td>
+    </tr>
+  </tbody>
+</table>
 
 These targets include publication of new Docker images that remediate the issue. Actively exploited vulnerabilities receive immediate priority regardless of severity.
 

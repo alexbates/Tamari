@@ -79,6 +79,10 @@ For more information regarding usage, installation, and upgrading, check out the
 ## Backups
 Please make backups of your data to prevent data loss. Details about the location of user data can be found at https://tamariapp.com/docs/backups/
 
+## Security
+
+If you discover a security vulnerability in Tamari, please report it privately. See the [Security Policy](SECURITY.md) for reporting instructions, supported versions, and target response/remediation times.
+
 ## Contribute
 Have ideas for new features, improvements, or found a bug? Feel free to open an issue! I am looking for ways to improve the app, and your feedback is appreciated.
 

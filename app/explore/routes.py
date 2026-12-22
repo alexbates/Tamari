@@ -4,12 +4,15 @@ from app import app, db, limiter
 from app.explore.forms import ExploreSearchForm, EmptyForm
 from flask_login import current_user, login_user, logout_user, login_required
 from app.models import Recipe, NutritionalInfo
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse, urlsplit
 from PIL import Image
 from urllib.request import urlopen, Request
+from mimetypes import guess_type
+from pathlib import Path
 from bs4 import BeautifulSoup
 from fake_useragent import UserAgent
 from weasyprint import HTML
+from weasyprint.urls import URLFetcher, URLFetcherResponse
 from recipe_scrapers import scrape_html
 import secrets, time, random, os, imghdr, requests, re, urllib.request, io, base64, cloudscraper
 from cloudscraper.exceptions import CloudflareCode1020, CloudflareException
@@ -1816,7 +1819,33 @@ def explorePrintRecipe():
     return render_template('explore-print.html', title="Explore Print - " + (rec_title if rec_title else "Unknown"),
         rec_title=rec_title, description=description, preptime=preptime, cooktime=cooktime, totaltime=totaltime,
         servings=servings, rec_url=rec_url, ingredients=ingredients, instructions=instructions, nutrition=nutrition)
-        
+
+# Helpers used by exploreGeneratePDF
+# Give PDF assets a fixed address so the request cannot change where they come from
+# The PDF loader reads these files from app/static without making web requests
+PDF_STATIC_URL = "https://tamari.pdf/static/"
+def pdf_url_for(endpoint, **values):
+    if endpoint == "static":
+        return PDF_STATIC_URL + quote(values["filename"])
+    return url_for(endpoint, **values)
+class PDFAssetFetcher(URLFetcher):
+    def fetch(self, url, headers=None):
+        if not url.startswith(PDF_STATIC_URL):
+            raise ValueError("PDFs can only load Tamari static assets")
+        path = urlsplit(url).path
+        filename = unquote(path.removeprefix("/static/"))
+        if filename.startswith("/") or "\\" in filename or ":" in filename:
+            raise ValueError("Invalid PDF asset path")
+        static_folder = Path(app.static_folder).resolve()
+        asset = (static_folder / filename).resolve()
+        # Make sure the file is still inside app/static after following any links
+        if not asset.is_relative_to(static_folder) or not asset.is_file():
+            raise ValueError("Invalid PDF asset path")
+        content_type = guess_type(str(asset))[0] or "application/octet-stream"
+        return URLFetcherResponse(
+            url, asset.read_bytes(), {"Content-Type": content_type}
+        )
+
 @bp.route("/explore/recipe/pdf", methods=['GET', 'POST'])
 @limiter.limit(Config.PDF_RATE_LIMIT)
 def exploreGeneratePDF():
@@ -1862,9 +1891,10 @@ def exploreGeneratePDF():
     # Render it with the same template used for printing
     html_str = render_template('explore-print.html', title="Explore Print - " + (rec_title if rec_title else "Unknown"),
         rec_title=rec_title, description=description, preptime=preptime, cooktime=cooktime, totaltime=totaltime,
-        servings=servings, rec_url=rec_url, ingredients=ingredients, instructions=instructions, nutrition=nutrition)
+        servings=servings, rec_url=rec_url, ingredients=ingredients, instructions=instructions,
+        nutrition=nutrition, url_for=pdf_url_for)
     # Convert the HTML to PDF using WeasyPrint
-    pdf = HTML(string=html_str).write_pdf()
+    pdf = HTML(string=html_str, url_fetcher=PDFAssetFetcher()).write_pdf()
     # Return PDF as a download
     response = make_response(pdf)
     response.headers["Content-Type"] = "application/pdf"

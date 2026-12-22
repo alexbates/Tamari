@@ -6,6 +6,7 @@ from hashlib import md5
 from time import time
 from sqlalchemy import UniqueConstraint
 import jwt
+import hmac
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -41,8 +42,15 @@ class User(UserMixin, db.Model):
             digest, size)
     def get_reset_password_token(self, expires_in=600):
         return jwt.encode(
-            {'reset_password': self.id, 'exp': time() + expires_in},
+            {'reset_password': self.get_id(), 'exp': time() + expires_in},
             app.config['SECRET_KEY'], algorithm='HS256')
+    def get_id(self):
+        if self.id is None or not self.password_hash:
+            return None
+        key = app.config["SECRET_KEY"].encode("utf-8")
+        value = f"tamari-login-v1:{self.id}:{self.password_hash}"
+        fingerprint = hmac.new(key, value.encode("utf-8"), "sha256").hexdigest()
+        return f"{self.id}.{fingerprint}"
 
     @staticmethod
     def get_registration_token(email, expires_in=600):
@@ -56,7 +64,7 @@ class User(UserMixin, db.Model):
             id = jwt.decode(token, app.config['SECRET_KEY'], algorithms=['HS256'])['reset_password']
         except:
             return
-        return User.query.get(id)
+        return load_user(id)
 
     @staticmethod
     def verify_registration_token(token):
@@ -69,7 +77,7 @@ class User(UserMixin, db.Model):
     def get_email_change_token(self, new_email, expires_in=600):
         return jwt.encode(
             {
-                'email_change': self.id,
+                'email_change': self.get_id(),
                 'old_email': self.email,
                 'new_email': new_email,
                 'exp': time() + expires_in
@@ -91,7 +99,7 @@ class User(UserMixin, db.Model):
             new_email = payload['new_email']
         except:
             return
-        user = User.query.get(user_id)
+        user = load_user(user_id)
         # Prevent reusing link after successful email change
         if user is None or user.email != old_email:
             return
@@ -169,5 +177,22 @@ class MealRecipe(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
 
 @login.user_loader
-def load_user(id):
-    return User.query.get(int(id))
+def load_user(login_id):
+    if not isinstance(login_id, str):
+        return None
+    user_id, separator, fingerprint = login_id.partition(".")
+    if not separator or not user_id.isascii() or not user_id.isdecimal():
+        return None
+    if len(user_id) > 19 or len(fingerprint) != 64:
+        return None
+    user_id = int(user_id)
+    if user_id > 2**63 - 1:
+        return None
+    user = db.session.get(User, user_id)
+    if user is None:
+        return None
+    # Check that this login ID belongs to the account currently in the database.
+    expected = user.get_id()
+    if expected and hmac.compare_digest(expected.encode("utf-8"), login_id.encode("utf-8")):
+        return user
+    return None

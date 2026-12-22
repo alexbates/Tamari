@@ -137,3 +137,8 @@ if not app.debug:
     app.logger.info('Tamari startup')
 
 from app import models
+
+@jwt.token_in_blocklist_loader
+def token_is_revoked(jwt_header, jwt_payload):
+    user = models.load_user(jwt_payload.get("login_id"))
+    return user is None or str(user.id) != jwt_payload.get("sub")

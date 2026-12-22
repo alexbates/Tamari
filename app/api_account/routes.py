@@ -1,7 +1,7 @@
 from flask import render_template, flash, redirect, url_for, request, send_from_directory, jsonify, make_response, json
 from flask_babel import _
 from flask_jwt_extended import create_access_token, create_refresh_token
-from flask_jwt_extended import jwt_required, get_jwt_identity
+from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
 from app import app, db, limiter
 from flask_login import current_user, login_user, logout_user, login_required
 from app.models import User, Recipe, NutritionalInfo, Category, Shoplist, Listitem, MealRecipe
@@ -107,10 +107,12 @@ def apiAuthenticate():
             # Create JWT access and refresh tokens
             access_token = create_access_token(
                 identity=user.id,
+                additional_claims={"login_id": user.get_id()},
                 expires_delta=app.config.get('ACCESS_TOKEN_EXPIRES')
             )
             refresh_token = create_refresh_token(
                 identity=user.id,
+                additional_claims={"login_id": user.get_id()},
                 expires_delta=app.config.get('REFRESH_TOKEN_EXPIRES')
             )
             # Return the tokens in JSON response
@@ -141,6 +143,7 @@ def apiRefresh():
         # Create a new access token
         new_access_token = create_access_token(
             identity=current_user,
+            additional_claims={"login_id": get_jwt()["login_id"]},
             expires_delta=app.config.get('ACCESS_TOKEN_EXPIRES')
         )
         # Return the new access token

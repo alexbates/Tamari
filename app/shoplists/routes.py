@@ -167,28 +167,33 @@ def removeList(hexid, mobile):
     else:
         return redirect(url_for('shoplists.mobileList', listname='Miscellaneous'))
 
-@bp.route('/remove-item/<mobile>/<hexid>')
+@bp.route('/remove-item/<mobile>/<hexid>', methods=['POST'])
 @login_required
 @limiter.limit(Config.DEFAULT_RATE_LIMIT)
 def removeListitem(hexid, mobile):
-    listitem = Listitem.query.filter_by(hex_id=hexid).first()
-    try:
-        list = Shoplist.query.filter_by(id=listitem.list_id).first()
-    except:
-        list = None
-    if listitem is None:
-        flash('Error: ' + _('item does not exist.'))
-    else:
-        if listitem.user_id == current_user.id:
-            db.session.delete(listitem)
-            db.session.commit()
-            flash(_('The item has been removed.'))
-        else:
-            flash('Error: ' + _('item does not exist.'))
+    # Validate the form and prevent CSRF
+    form = EmptyForm(prefix='b')
+    if not form.validate_on_submit():
+        abort(400)
+    # Get the shopping list item belonging to the current user
+    listitem = Listitem.query.filter_by(hex_id=hexid, user_id=current_user.id).first_or_404()
+    # Get the shopping list belonging to the current user
+    shopping_list = Shoplist.query.filter_by(id=listitem.list_id, user_id=current_user.id).first_or_404()
+    # Remove the item
+    db.session.delete(listitem)
+    db.session.commit()
+    flash(_('The item has been removed.'))
+    # Redirect back to the shopping list
     if mobile == '0':
-        return redirect(url_for('shoplists.shoppingLists', list=list.label))
+        return redirect(url_for(
+            'shoplists.shoppingLists',
+            list=shopping_list.label
+        ))
     else:
-        return redirect(url_for('shoplists.mobileList', listname=list.label))
+        return redirect(url_for(
+            'shoplists.mobileList',
+            listname=shopping_list.label
+        ))
 
 @bp.route('/mark-item/<mobile>/<hexid>')
 @login_required
